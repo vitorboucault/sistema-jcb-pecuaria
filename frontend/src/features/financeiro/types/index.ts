@@ -38,3 +38,10 @@ export interface ConsultaLancamentos {
 }
 
 export type PaginaLancamentos = Pagina<LancamentoFinanceiro>;
+
+export type TipoCentroFinanceiro = LancamentoFinanceiro['tipoDeCusto'];
+export type RegistrarLancamentoFinanceiroInput = Pick<LancamentoFinanceiro,
+    'tipo' | 'descricao' | 'valor' | 'categoria' | 'dataReferencia' | 'dataVencimento' |
+    'situacao' | 'dataEfetivacao' | 'tipoDeCusto' | 'referenciaId'> & { chaveOperacao: string };
+export interface OpcaoCentroFinanceiro { id: string; rotulo: string }
+export type PaginaCentrosFinanceiros = Pagina<OpcaoCentroFinanceiro>;

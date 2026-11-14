@@ -157,6 +157,44 @@ Esta entrega antecipa somente a estrutura e listagem da FIN-005; não depende de
 - **Quando** acessar a página ou GET da coleção
 - **Então** a rota usará a proteção existente e a API rejeitará com 401; o serviço reutilizará o Axios compartilhado com JWT sem desativar segurança.
 
+### US-707 — Cadastrar lançamentos pela interface (FIN-005.2)
+Como produtor autenticado, quero cadastrar receitas e despesas no Financeiro e receber confirmação sem duplicações por reenvio.
+
+#### AC-722 — Acesso ao cadastro
+- **Dado** um usuário autenticado na página Financeiro
+- **Quando** clicar em Novo lançamento
+- **Então** o formulário responsivo será exibido; fechar/cancelar antes de enviar não cadastrará nada.
+
+#### AC-723 — Cadastro de despesa
+- **Dado** formulário válido de despesa
+- **Quando** salvar
+- **Então** enviará os campos do contrato e chaveOperacao ao POST financeiro autenticado, confirmando apenas após resposta 201/200 com UUID.
+
+#### AC-724 — Cadastro de receita
+- **Dado** formulário válido de receita
+- **Quando** salvar
+- **Então** a API confirmará receita sem chamada a venda pecuária ou alteração de Rebanho.
+
+#### AC-725 — Validações financeiras
+- **Dado** descrição/categoria/referência ausente, valor inválido ou dados condicionais inválidos
+- **Quando** salvar
+- **Então** impedirá o envio e apresentará erros objetivos, sem substituir as invariantes do backend por novas regras.
+
+#### AC-726 — Situação e centro de custo
+- **Dado** lançamento pendente ou efetivado e centro existente
+- **Quando** preencher e salvar
+- **Então** GERAL será padrão sem referência, os demais terão seleção paginada por nome/brinco; categoria acompanhará tipo, pendente terá data efetiva null e efetivado exigirá data válida não futura em America/Bahia.
+
+#### AC-727 — Proteção contra duplicidade
+- **Dado** tentativa em andamento ou resposta incerta da operação
+- **Quando** repetir o envio
+- **Então** não enviará simultaneamente e reutilizará a mesma chave e snapshot para reenvio seguro, sem gerar outra chave por erro de rede; fechar/reabrir o modal incerto na mesma página conservará a operação.
+
+#### AC-728 — Atualização e recuperação
+- **Dado** cadastro confirmado ou falha de validação/conflito/comunicação
+- **Quando** retornar à listagem ou tentar novamente
+- **Então** sucesso fechará/limpará formulário e recarregará mantendo filtros/página, avisando sobre ocultação; falha conservará dados, diferenciará erro e nunca anunciará sucesso sem confirmação, inclusive se a recarga falhar depois da gravação.
+
 ## Regras de negócio e datas
 
 Tipo financeiro: RECEITA ou DESPESA. Situação operacional: PENDENTE ou EFETIVADO. Data de referência identifica a ocorrência/competência e mantém o nome físico `data_transacao`; `data_efetivacao` identifica dinheiro movimentado. Vencimento é opcional e pode preceder ou suceder a referência, sem presumir pagamento. Efetivação exige data conhecida, não futura; antecipações são permitidas. Datas de referência futuras são permitidas para planejamento.
@@ -375,3 +413,17 @@ GET `/api/v1/financeiro/lancamentos?pagina=0&tamanho=20&tipo=RECEITA&situacao=PE
 A rota protegida `/financeiro` aparece no menu. A página mantém uma única página de dados, substitui-a nas navegações, reinicia na página zero ao alterar filtros e cancela/descarta respostas anteriores. Data ISO é exibida sem conversão de fuso; categoria recebe rótulo em português e EFETIVADO vira Pago para despesa ou Recebido para receita. Há carregamento, vazio, erro e tentativa de recarregamento. Layout comum adapta a navegação a telas pequenas. Não há formulário, ações financeiras, indicadores, resumo ou histórico visual. FIN-005.2 entregará cadastro pela interface.
 
 Esta entrega não implementa o contrato final de período (ano/mes/baseData), categoria/centro, resumo, pendências ou recorrências. Os parâmetros disponíveis estão limitados aos quatro documentados acima. AC-710 e demais critérios amplos das próximas entregas continuam pendentes.
+
+## Contrato implementado FIN-005.2 — Cadastro pela interface
+
+Novo lançamento em /financeiro abre modal responsivo. Despesa/Receita alteram as categorias disponíveis; trocar tipo limpa a categoria, preservando os demais dados. GERAL é padrão e envia referenciaId null; ANIMAL/LOTE/PASTO usam GETs existentes paginados (20 registros) e seleção pelo brinco/nome, sem digitação de UUID. Trocar tipo de centro limpa a seleção anterior; falha da consulta permite recarregar sem perder os outros campos. Nenhum filtro adicional de elegibilidade foi inventado.
+
+Campos: descrição obrigatória, valor em reais positivo até 9.999.999.999,99 e até duas casas, categoria compatível, referência obrigatória, vencimento opcional e situação. Valor aceita vírgula ou ponto decimal, sem separador de milhar. PENDENTE envia efetivação null; EFETIVADO exige data civil válida não futura no calendário America/Bahia. Referência/vencimento futuros e antecipação permanecem permitidos. Essas validações antecipam feedback do contrato; o backend continua autoridade.
+
+O serviço usa Axios compartilhado com JWT e POST /api/v1/financeiro/lancamentos. Gera chaveOperacao no primeiro envio válido, não envia UUID do lançamento, versão, origem ou autoria. Cadastro confirmado exige 201/200 com id; uma operação posterior confirmada tem chave nova, mesmo com conteúdo igual. Envios simultâneos são bloqueados por ref e UI. POST e consultas de centros têm timeout de 15 segundos; timeout não é prova de rejeição e não gera chave nova.
+
+Erro 400 permite revisar campos; 409 informa conflito; rede/timeout/5xx informa resultado incerto. Todos conservam dados. Na incerteza, campos ficam bloqueados e o reenvio usa exatamente o snapshot original e a mesma chave. Fechar apenas oculta o modal; reabrir na mesma página retoma a operação. A retenção é em memória durante a permanência na página, sem recuperação de rascunho após reload ou navegação para outra rota. Não armazenar dados financeiros no localStorage/sessionStorage. Antes de enviar ou após rejeição definitiva, cancelar descarta o rascunho sem cadastro. Durante o envio não há fechamento/cancelamento que sugira desfazer uma gravação possivelmente concluída.
+
+Após confirmação, o modal fecha/limpa, mostra sucesso e recarrega somente a página atual mantendo filtros. Se tipo/situação/página puderem ocultar o registro, informa essa possibilidade. Falha da recarga não muda um cadastro já confirmado para falha de gravação; a consulta oferece nova tentativa sem outro POST. Abrir nova operação limpa o aviso de sucesso anterior. Reenvio cujo registro já está excluído é informado como operação existente excluída, sem ressuscitar ou anunciar novo lançamento.
+
+Receita manual chama somente o financeiro e não vende animais ou altera Rebanho. Não foram alterados backend, migrations, banco, autenticação ou outras features. Confirmação posterior pela interface fica para FIN-005.3; correção/exclusão, histórico visual, recorrências, parcelas e resumos continuam fora desta etapa.

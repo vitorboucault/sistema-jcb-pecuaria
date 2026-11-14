@@ -1,15 +1,10 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Wallet } from 'lucide-react';
+import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Wallet, Plus } from 'lucide-react';
+import { categorias } from '../cadastroFinanceiro';
+import { LancamentoModalForm } from '../components/LancamentoModalForm';
 import { financeiroService } from '../api/financeiroService';
-import type { CategoriaFinanceira, ConsultaLancamentos, PaginaLancamentos } from '../types';
+import type { LancamentoFinanceiro, ConsultaLancamentos, PaginaLancamentos } from '../types';
 
-const categorias: Record<CategoriaFinanceira, string> = {
-    NUTRICAO: 'Nutrição', SANIDADE: 'Sanidade', PASTAGEM: 'Pastagem', MAO_DE_OBRA: 'Mão de obra',
-    MANUTENCAO: 'Manutenção', IMPOSTOS: 'Impostos', COMPRA_ANIMAL: 'Compra de animal', DIVERSOS: 'Diversos',
-    ENERGIA: 'Energia', INTERNET: 'Internet', AGUA: 'Água', COMBUSTIVEL: 'Combustível', SERVICOS: 'Serviços',
-    VENDA_ANIMAIS: 'Venda de animais', VENDA_LEITE: 'Venda de leite', VENDA_PRODUTOS: 'Venda de produtos',
-    PRESTACAO_SERVICOS: 'Prestação de serviços', OUTRAS_RECEITAS: 'Outras receitas',
-};
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataCivil = (data: string): string => data.split('-').reverse().join('/');
 const campo = 'mt-2 w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500';
@@ -23,6 +18,8 @@ interface Resultado {
 }
 
 export const FinanceiroPage = () => {
+    const [modalAberto, setModalAberto] = useState(false);
+    const [cadastrado, setCadastrado] = useState<LancamentoFinanceiro | null>(null);
     const [consulta, setConsulta] = useState<Consulta>({ pagina: 0, tamanho: 20, tentativa: 0 });
     const [resultado, setResultado] = useState<Resultado | null>(null);
     const carregando = resultado?.consulta !== consulta;
@@ -60,11 +57,28 @@ export const FinanceiroPage = () => {
                     </h1>
                     <p className="mt-2 text-sm text-stone-400">Acompanhe suas receitas e despesas.</p>
                 </div>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                <button className={`${botao} bg-amber-600 text-stone-950 font-bold hover:bg-amber-500`} onClick={() => { setCadastrado(null); setModalAberto(true); }}>
+                    <Plus size={16} aria-hidden="true" /> Novo lançamento
+                </button>
                 <button className={botao} disabled={carregando}
                     onClick={() => setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }))}>
                     <RefreshCw size={16} aria-hidden="true" /> Atualizar
                 </button>
+                </div>
             </div>
+
+            {cadastrado && <div role="status" className="rounded-xl border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-300">
+                {cadastrado.excluidoEm ? 'A API identificou esta operação como já cadastrada e excluída. Nenhum novo lançamento foi criado.' : 'Lançamento cadastrado com sucesso.'}
+                <p className="mt-1">A exibição segue os filtros e a página selecionados.</p>
+                {((consulta.tipo && consulta.tipo !== cadastrado.tipo) || (consulta.situacao && consulta.situacao !== cadastrado.situacao) || consulta.pagina > 0) &&
+                    <p className="mt-1">Os filtros atuais ou a página selecionada podem ocultar o lançamento cadastrado.</p>}
+            </div>}
+            <LancamentoModalForm isOpen={modalAberto} onClose={() => setModalAberto(false)} onCadastrado={(lancamento) => {
+                setModalAberto(false);
+                setCadastrado(lancamento);
+                setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
+            }} />
 
             <div className="grid gap-4 rounded-xl border border-stone-800 bg-stone-900 p-4 sm:grid-cols-2">
                 <label className="text-sm font-medium text-stone-300" htmlFor="financeiro-tipo">Tipo
