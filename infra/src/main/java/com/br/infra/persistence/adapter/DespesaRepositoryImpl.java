@@ -22,16 +22,25 @@ public class DespesaRepositoryImpl implements DespesaRepository {
 
     private final SpringDataDespesaRepository springDataRepository;
     private final DespesaMapper mapper;
+    private final AuditoriaFinanceira auditoria;
+    private final com.br.infra.persistence.mapper.LancamentoFinanceiroMapper financeiroMapper;
+    private final com.br.core.domain.repository.LancamentoFinanceiroRepository financeiro;
 
-    public DespesaRepositoryImpl(SpringDataDespesaRepository springDataRepository, DespesaMapper mapper) {
+    public DespesaRepositoryImpl(SpringDataDespesaRepository springDataRepository, DespesaMapper mapper,
+                                 AuditoriaFinanceira auditoria, com.br.infra.persistence.mapper.LancamentoFinanceiroMapper financeiroMapper,
+                                 com.br.core.domain.repository.LancamentoFinanceiroRepository financeiro) {
         this.springDataRepository = springDataRepository;
         this.mapper = mapper;
+        this.auditoria = auditoria; this.financeiroMapper = financeiroMapper; this.financeiro = financeiro;
     }
 
     @Override
     @Transactional
     public void salvar(Despesa despesa) {
-        DespesaEntity entity = springDataRepository.findById(despesa.getId()).map(existente -> {
+        var existenteAntes = springDataRepository.buscarPorIdParaAtualizacao(despesa.getId());
+        var antes = existenteAntes.map(financeiroMapper::toDomain).orElse(null);
+        if (antes != null) antes.exigirAtivo();
+        DespesaEntity entity = existenteAntes.map(existente -> {
             if (!"DESPESA".equals(existente.getTipo())) {
                 throw new IllegalArgumentException("Receita não pode ser salva pela visão Despesa.");
             }
@@ -39,32 +48,42 @@ public class DespesaRepositoryImpl implements DespesaRepository {
                     despesa.getCategoria().name(), despesa.getReferenciaId(), despesa.getTipoCentroCusto().name());
             return existente;
         }).orElseGet(() -> mapper.toEntity(despesa));
-        springDataRepository.save(entity);
+        financeiroMapper.toDomain(entity); // Valida o estado completo também nas operações internas.
+        auditoria.registrar(entity, antes == null ? "CADASTRO" : "CORRECAO_INTERNA",
+                antes == null ? null : "Atualização pela operação interna de despesa",
+                antes == null ? null : com.br.core.domain.model.ConteudoFinanceiro.from(antes));
+        springDataRepository.saveAndFlush(entity);
     }
 
     @Override
-    public void excluirPorId(UUID id) {
-        springDataRepository.findById(id).filter(entity -> "DESPESA".equals(entity.getTipo()))
-                .ifPresent(springDataRepository::delete);
+    @Transactional
+    public void excluirPorId(UUID id) { excluirPorId(id, "Exclusão interna de despesa"); }
+
+    @Override
+    @Transactional
+    public void excluirPorId(UUID id, String motivo) {
+        springDataRepository.buscarPorIdParaAtualizacao(id)
+                .filter(entity -> "DESPESA".equals(entity.getTipo()))
+                .ifPresent(entity -> financeiro.excluirLogicamente(financeiroMapper.toDomain(entity), motivo));
     }
 
     @Override
     public List<Despesa> buscarPorLote(UUID loteId) {
-        return springDataRepository.findByTipoAndCentroCustoIdAndTipoCentroCusto("DESPESA", loteId, "LOTE").stream()
+        return springDataRepository.findByTipoAndCentroCustoIdAndTipoCentroCustoAndExcluidoEmIsNull("DESPESA", loteId, "LOTE").stream()
                 .map(mapper::toDomain)
                 .collect(Collectors.toList());
     }
 
     @Override
     public List<Despesa> buscarPorAnimal(UUID animalId) {
-        return springDataRepository.findByTipoAndCentroCustoIdAndTipoCentroCusto("DESPESA", animalId, "ANIMAL").stream()
+        return springDataRepository.findByTipoAndCentroCustoIdAndTipoCentroCustoAndExcluidoEmIsNull("DESPESA", animalId, "ANIMAL").stream()
                 .map(mapper::toDomain)
                 .collect(Collectors.toList());
     }
 
     @Override
     public List<Despesa> buscarPorPeriodo(LocalDate inicio, LocalDate fim) {
-        return springDataRepository.findByTipoAndDataTransacaoBetween("DESPESA", inicio, fim).stream()
+        return springDataRepository.findByTipoAndDataTransacaoBetweenAndExcluidoEmIsNull("DESPESA", inicio, fim).stream()
                 .map(mapper::toDomain)
                 .collect(Collectors.toList());
     }
@@ -76,7 +95,7 @@ public class DespesaRepositoryImpl implements DespesaRepository {
     @Override
     public Pagina<Despesa> buscarTodosPaginado(int pagina, int tamanho) {
         PageRequest pageRequest = PageRequest.of(pagina, tamanho);
-        Page<DespesaEntity> pageResult = springDataRepository.findByTipo("DESPESA", pageRequest);
+        Page<DespesaEntity> pageResult = springDataRepository.findByTipoAndExcluidoEmIsNull("DESPESA", pageRequest);
 
         List<Despesa> despesas = pageResult.getContent().stream()
                 .map(mapper::toDomain)
@@ -87,6 +106,6 @@ public class DespesaRepositoryImpl implements DespesaRepository {
 
     @Override
     public boolean existePorAnimalId(UUID animalId) {
-        return springDataRepository.existsByTipoAndCentroCustoIdAndTipoCentroCusto("DESPESA", animalId, "ANIMAL");
+        return springDataRepository.existsByTipoAndCentroCustoIdAndTipoCentroCustoAndExcluidoEmIsNull("DESPESA", animalId, "ANIMAL");
     }
 }

@@ -18,12 +18,13 @@ public class ConfirmarPagamentoUseCase {
     }
 
     @Transactional
-    public LancamentoFinanceiro executar(UUID id, LocalDate dataEfetivacao) {
+    public LancamentoFinanceiro executar(UUID id, LocalDate dataEfetivacao, long versao) {
         LancamentoFinanceiro original = repository.buscarPorIdParaAtualizacao(id)
                 .orElseThrow(LancamentoFinanceiroNaoEncontradoException::new);
         LancamentoFinanceiro confirmado = original.confirmarPagamento(dataEfetivacao);
         if (confirmado != original) {
-            repository.salvar(confirmado);
+            original.exigirVersao(versao);
+            return repository.salvarAuditado(confirmado, "PAGAMENTO", null);
         }
         return confirmado;
     }

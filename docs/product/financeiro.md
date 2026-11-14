@@ -2,7 +2,7 @@
 
 ## Situação atual e proposta
 
-O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. Recorrências, resumo de caixa e demais entregas permanecem nas etapas seguintes de FIN-002–FIN-006.
+O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. Recorrências, resumo de caixa e frontend permanecem nas próximas entregas.
 
 A [especificação](../../.spec/features/financeiro-essencial/spec.md) concentra critérios verificáveis, DER, contratos e estratégia de evolução. As [tarefas](../../.spec/features/financeiro-essencial/tasks.md) definem as entregas seguintes.
 
@@ -51,3 +51,24 @@ O cadastro ainda não é idempotente: cada POST válido cria um lançamento. `ch
 POST `/api/v1/financeiro/lancamentos/{id}/pagar` para despesa e `/receber` para receita, com JWT e apenas `dataEfetivacao` obrigatória e não futura. Retorna 200 com situação EFETIVADO e a data real, mantendo integralmente os demais dados. Mesma data repetida retorna 200 sem nova alteração; outra data ou ação incompatível retorna 409. Payload/data/UUID inválido retorna 400; UUID inexistente, 404. Valores parciais e outros campos não pertencem ao payload e são rejeitados.
 
 Confirmações concorrentes usam bloqueio da linha dentro da transação. A proteção de repetição da confirmação não depende de chave de cadastro. O atributo `versao` do contrato final e o controle otimista permanecem reservados para FIN-002.5, assim como auditoria, correções/exclusões e idempotência de cadastro.
+
+## Contrato implementado FIN-002.5
+
+Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. O backend agora oferece correção, exclusão lógica, histórico, versão e idempotência; recorrências, consultas por período/resumo e frontend permanecem nas próximas entregas.
+
+| Operação | Contrato atual |
+|---|---|
+| POST /api/v1/financeiro/lancamentos | chaveOperacao UUID obrigatória; primeiro cadastro 201, reenvio equivalente 200, conteúdo divergente 409 |
+| GET /api/v1/financeiro/lancamentos/{id} | 200 ativo; 404 inexistente ou excluído |
+| POST /api/v1/financeiro/lancamentos/{id}/pagar ou /receber | dataEfetivacao e versao obrigatórias; 200, conflito de tipo/data/versão 409 |
+| PATCH /api/v1/financeiro/lancamentos/{id} | motivo e versao obrigatórios; campos ausentes preservam valores; null limpa campos opcionais; 200 ou 400/404/409 |
+| DELETE /api/v1/financeiro/lancamentos/{id} | body com motivo e versao obrigatórios; 204; repetição sem escrita, mesmo com versão anterior |
+| GET /api/v1/financeiro/lancamentos/{id}/historico | lista de eventos 200 mesmo após exclusão; inexistente 404 |
+
+PATCH aceita descricao, valor, categoria, dataReferencia, dataVencimento, situacao, dataEfetivacao, tipoDeCusto e referenciaId. Identidade, tipo, origem e chave são imutáveis. Para desfazer confirmação, enviar situacao PENDENTE e dataEfetivacao null; invariantes e centros são revalidados. Mutações de excluídos retornam 409, exceto a repetição de DELETE.
+
+Versões são valores opacos retornados pelo servidor. Confirmação repetida com a mesma data retorna o estado já efetivado sem evento ou incremento, mesmo com versão anterior. Mantido bloqueio pessimista e adicionado controle otimista JPA. Campos extras nas mutações são rejeitados; autoria é obtida exclusivamente da autenticação ou INTERNO:SISTEMA.
+
+Cada evento JSONB registra acao, autor, instante, motivo, antes, depois, versao, origemTipo/origemId e excluidoEm. Conteúdo original do CADASTRO é normalizado (descrição e valor monetário) e preservado para comparar reenvios após correções. Reenvio após exclusão retorna o mesmo lançamento excluído, sem ressuscitá-lo. Chaves diferentes permitem conteúdos iguais. UNIQUE e transação serializam a disputa da mesma chave no PostgreSQL.
+
+V13 evolui a tabela existente sem criar histórico retroativo. Datas/autores desconhecidos continuam ausentes. Auditoria é financeira e transacional, com instantes UTC em microssegundos. Consultas/somatórios operacionais ignoram excluídos; exclusão de animal preserva a linha financeira e registra seu motivo. Não há novas tabelas nem alterações nas migrations V1–V12.

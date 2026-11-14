@@ -16,6 +16,15 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.br.application.dto.CorrigirLancamentoFinanceiroRequest;
+import com.br.application.dto.ExcluirLancamentoFinanceiroRequest;
+import com.br.usecase.financeiro.CorrigirLancamentoFinanceiroUseCase;
+import com.br.usecase.financeiro.ExcluirLancamentoFinanceiroUseCase;
+import com.br.usecase.financeiro.ConsultarHistoricoFinanceiroUseCase;
+import com.br.core.domain.model.EventoFinanceiro;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import java.util.List;
 import java.net.URI;
 import java.util.UUID;
 
@@ -26,21 +35,29 @@ public class FinanceiroController {
     private final ConsultarLancamentoFinanceiroUseCase consultar;
     private final ConfirmarPagamentoUseCase confirmarPagamento;
     private final ConfirmarRecebimentoUseCase confirmarRecebimento;
+    private final CorrigirLancamentoFinanceiroUseCase corrigir;
+    private final ExcluirLancamentoFinanceiroUseCase excluir;
+    private final ConsultarHistoricoFinanceiroUseCase historico;
 
     public FinanceiroController(RegistrarLancamentoFinanceiroUseCase registrar,
                                 ConsultarLancamentoFinanceiroUseCase consultar,
                                 ConfirmarPagamentoUseCase confirmarPagamento,
-                                ConfirmarRecebimentoUseCase confirmarRecebimento) {
+                                ConfirmarRecebimentoUseCase confirmarRecebimento,
+                                CorrigirLancamentoFinanceiroUseCase corrigir, ExcluirLancamentoFinanceiroUseCase excluir,
+                                ConsultarHistoricoFinanceiroUseCase historico) {
         this.registrar = registrar;
         this.consultar = consultar;
         this.confirmarPagamento = confirmarPagamento;
         this.confirmarRecebimento = confirmarRecebimento;
+        this.corrigir = corrigir; this.excluir = excluir; this.historico = historico;
     }
 
     @PostMapping
     public ResponseEntity<LancamentoFinanceiroResponse> cadastrar(@Valid @RequestBody RegistrarLancamentoFinanceiroRequest request) {
-        var resposta = LancamentoFinanceiroResponse.from(registrar.executar(request.toCommand()));
-        return ResponseEntity.created(URI.create("/api/v1/financeiro/lancamentos/" + resposta.id())).body(resposta);
+        var resultado = registrar.executar(request.toCommand(), request.chaveOperacao());
+        var resposta = LancamentoFinanceiroResponse.from(resultado.lancamento());
+        return ResponseEntity.status(resultado.criado() ? 201 : 200)
+                .location(URI.create("/api/v1/financeiro/lancamentos/" + resposta.id())).body(resposta);
     }
 
     @GetMapping("/{id}")
@@ -51,12 +68,28 @@ public class FinanceiroController {
     @PostMapping("/{id}/pagar")
     public ResponseEntity<LancamentoFinanceiroResponse> pagar(@PathVariable UUID id,
             @Valid @RequestBody ConfirmarLancamentoFinanceiroRequest request) {
-        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(confirmarPagamento.executar(id, request.dataEfetivacao())));
+        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(confirmarPagamento.executar(id, request.dataEfetivacao(), request.versao())));
     }
 
     @PostMapping("/{id}/receber")
     public ResponseEntity<LancamentoFinanceiroResponse> receber(@PathVariable UUID id,
             @Valid @RequestBody ConfirmarLancamentoFinanceiroRequest request) {
-        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(confirmarRecebimento.executar(id, request.dataEfetivacao())));
+        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(confirmarRecebimento.executar(id, request.dataEfetivacao(), request.versao())));
+    }
+    @PatchMapping("/{id}")
+    public ResponseEntity<LancamentoFinanceiroResponse> corrigir(@PathVariable UUID id,
+            @Valid @RequestBody CorrigirLancamentoFinanceiroRequest request) {
+        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(corrigir.executar(id, request.getVersao(), request.getMotivo(), request.toCommand())));
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> excluir(@PathVariable UUID id, @Valid @RequestBody ExcluirLancamentoFinanceiroRequest request) {
+        excluir.executar(id, request.versao(), request.motivo());
+        return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/{id}/historico")
+    public ResponseEntity<List<EventoFinanceiro>> historico(@PathVariable UUID id) {
+        return ResponseEntity.ok(historico.executar(id));
     }
 }

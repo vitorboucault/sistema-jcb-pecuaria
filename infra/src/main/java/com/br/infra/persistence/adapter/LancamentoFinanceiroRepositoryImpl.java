@@ -1,13 +1,16 @@
 package com.br.infra.persistence.adapter;
 
-import com.br.core.domain.model.LancamentoFinanceiro;
+import com.br.core.domain.model.*;
 import com.br.core.domain.repository.LancamentoFinanceiroRepository;
+import com.br.infra.persistence.entity.DespesaEntity;
 import com.br.infra.persistence.mapper.LancamentoFinanceiroMapper;
 import com.br.infra.persistence.repository.SpringDataDespesaRepository;
+import com.br.usecase.exception.LancamentoFinanceiroNaoEncontradoException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
-
+import org.springframework.jdbc.core.JdbcTemplate;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,25 +18,61 @@ import java.util.UUID;
 public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroRepository {
     private final SpringDataDespesaRepository repository;
     private final LancamentoFinanceiroMapper mapper;
+    private final AuditoriaFinanceira auditoria;
+    private final JdbcTemplate jdbc;
 
-    public LancamentoFinanceiroRepositoryImpl(SpringDataDespesaRepository repository, LancamentoFinanceiroMapper mapper) {
-        this.repository = repository;
-        this.mapper = mapper;
+    public LancamentoFinanceiroRepositoryImpl(SpringDataDespesaRepository repository, LancamentoFinanceiroMapper mapper,
+                                              AuditoriaFinanceira auditoria, JdbcTemplate jdbc) {
+        this.repository = repository; this.mapper = mapper; this.auditoria = auditoria; this.jdbc = jdbc;
     }
 
     @Override
     @Transactional
-    public void salvar(LancamentoFinanceiro lancamento) {
-        var entity = mapper.toEntity(lancamento);
-        repository.findById(lancamento.getId()).ifPresent(existente -> {
-            entity.definirOrigem(existente.getOrigemTipo(), existente.getOrigemId());
-        });
-        repository.save(entity);
+    public void salvar(LancamentoFinanceiro lancamento) { gravar(lancamento, null, null); }
+
+    @Override
+    @Transactional
+    public LancamentoFinanceiro salvarAuditado(LancamentoFinanceiro lancamento, String acao, String motivo) {
+        return gravar(lancamento, acao, motivo);
+    }
+
+    private LancamentoFinanceiro gravar(LancamentoFinanceiro l, String acao, String motivo) {
+        var existente = repository.buscarPorIdParaAtualizacao(l.getId());
+        DespesaEntity entity;
+        ConteudoFinanceiro antes = null;
+        if (existente.isPresent()) {
+            entity = existente.get();
+            var anterior = mapper.toDomain(entity);
+            anterior.exigirAtivo();
+            anterior.exigirVersao(l.getMetadados().versao());
+            if (anterior.getTipo() != l.getTipo()) throw new IllegalStateException("O tipo do lançamento é imutável.");
+            antes = ConteudoFinanceiro.from(anterior);
+            if (acao == null) acao = anterior.getSituacao() != l.getSituacao() && l.getDataEfetivacao() != null
+                    ? (l.getTipo().name().equals("DESPESA") ? "PAGAMENTO" : "RECEBIMENTO") : "ATUALIZACAO_INTERNA";
+            entity.atualizarDadosDespesa(l.getDataReferencia(), l.getValor(), ((Enum<?>) l.getCategoria()).name(),
+                    l.getReferenciaId(), l.getTipoDeCusto().name());
+            entity.definirDadosFinanceiros(l.getDescricao(), l.getSituacao().name(), l.getDataVencimento(), l.getDataEfetivacao());
+        } else {
+            entity = mapper.toEntity(l);
+            acao = "CADASTRO";
+        }
+        auditoria.registrar(entity, acao, motivo, antes);
+        return mapper.toDomain(repository.saveAndFlush(entity));
     }
 
     @Override
     public Optional<LancamentoFinanceiro> buscarPorId(UUID id) {
+        return repository.findById(id).filter(e -> e.getExcluidoEm() == null).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<LancamentoFinanceiro> buscarIncluindoExcluido(UUID id) {
         return repository.findById(id).map(mapper::toDomain);
+    }
+
+    @Override
+    public Optional<LancamentoFinanceiro> buscarPorChaveOperacao(UUID chave) {
+        return repository.findByChaveOperacao(chave).map(mapper::toDomain);
     }
 
     @Override
@@ -42,4 +81,35 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
         return repository.buscarPorIdParaAtualizacao(id).map(mapper::toDomain);
     }
 
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ResultadoCadastroFinanceiro cadastrarIdempotente(LancamentoFinanceiro l, UUID chave) {
+        int inseridos = jdbc.update("""
+                insert into transacao_financeira
+                (id,tipo,data_transacao,valor,categoria,centro_custo_id,tipo_centro_custo,descricao,situacao,data_vencimento,data_efetivacao,chave_operacao)
+                values (?,?,?,?,?,?,?,?,?,?,?,?) on conflict do nothing
+                """, l.getId(), l.getTipo().name(), l.getDataReferencia(), l.getValor(), ((Enum<?>) l.getCategoria()).name(),
+                l.getReferenciaId(), l.getTipoDeCusto().name(), l.getDescricao(), l.getSituacao().name(),
+                l.getDataVencimento(), l.getDataEfetivacao(), chave);
+        var entity = repository.findByChaveOperacao(chave).orElseThrow();
+        if (inseridos == 0) {
+            var atual = mapper.toDomain(entity);
+            atual.exigirMesmoCadastro(l);
+            return new ResultadoCadastroFinanceiro(atual, false);
+        }
+        auditoria.registrar(entity, "CADASTRO", null, null);
+        return new ResultadoCadastroFinanceiro(mapper.toDomain(repository.saveAndFlush(entity)), true);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void excluirLogicamente(LancamentoFinanceiro l, String motivo) {
+        var entity = repository.buscarPorIdParaAtualizacao(l.getId()).orElseThrow(LancamentoFinanceiroNaoEncontradoException::new);
+        if (entity.getExcluidoEm() != null) return;
+        var anterior = mapper.toDomain(entity);
+        anterior.exigirVersao(l.getMetadados().versao());
+        entity.excluir(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.MICROS));
+        auditoria.registrar(entity, "EXCLUSAO", LancamentoFinanceiro.validarMotivo(motivo), ConteudoFinanceiro.from(anterior));
+        repository.saveAndFlush(entity);
+    }
 }

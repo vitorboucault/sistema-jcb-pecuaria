@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 
 /** Executa os contratos HTTP com JWT e PostgreSQL criado exclusivamente por Flyway. */
 @SpringBootTest(properties = {
@@ -32,10 +33,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 })
 class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     private static final PostgreSQLContainer BANCO = iniciarBanco();
+    private final jakarta.persistence.EntityManagerFactory entityManagerFactory;
 
     @Autowired
     FinanceiroHttpPostgresIT(WebApplicationContext context, JdbcTemplate jdbc, EntityManager entityManager) {
         super(context, jdbc, entityManager);
+        this.entityManagerFactory = entityManager.getEntityManagerFactory();
     }
 
     private static PostgreSQLContainer iniciarBanco() {
@@ -118,7 +121,7 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     private int confirmarConcorrente(java.util.UUID id, String acao, String data) throws Exception {
         return mvc.perform(post("/api/v1/financeiro/lancamentos/{id}/" + acao, id)
                         .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dataEfetivacao\":\"" + data + "\"}"))
+                        .content("{\"versao\":0,\"dataEfetivacao\":\"" + data + "\"}"))
                 .andReturn().getResponse().getStatus();
     }
 
@@ -137,5 +140,121 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
             Thread.sleep(20);
         }
         throw new AssertionError("As duas consultas de confirmação deveriam aguardar o bloqueio da linha.");
+    }
+
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {false, true})
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-702 UNIQUE serializa cadastros concorrentes equivalentes ou conflitantes")
+    void cadastrosConcorrentes(boolean diferentes) throws Exception {
+        var chave = java.util.UUID.randomUUID();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            try (var ancora = jdbc.getDataSource().getConnection()) {
+                ancora.setAutoCommit(false);
+                try {
+                    try (var stmt = ancora.prepareStatement("""
+                            insert into transacao_financeira (id,tipo,data_transacao,valor,categoria,tipo_centro_custo,descricao,situacao,chave_operacao)
+                            values (?, 'DESPESA','2025-01-10',1,'ENERGIA','GERAL','Âncora não confirmada','PENDENTE',?)
+                            """)) {
+                        stmt.setObject(1, java.util.UUID.randomUUID()); stmt.setObject(2, chave); stmt.executeUpdate();
+                    }
+                    var a = executor.submit(() -> mvc.perform(post("/api/v1/financeiro/lancamentos")
+                            .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                            .content(cadastroFinanceiro(chave, "Energia", "100.00"))).andReturn().getResponse().getStatus());
+                    var b = executor.submit(() -> mvc.perform(post("/api/v1/financeiro/lancamentos")
+                            .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                            .content(cadastroFinanceiro(chave, "Energia", diferentes ? "101.00" : "100.0"))).andReturn().getResponse().getStatus());
+                    long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+                    long esperando = 0;
+                    while (System.nanoTime() < limite) {
+                        esperando = jdbc.queryForObject("""
+                                select count(*) from pg_stat_activity where datname=current_database()
+                                and wait_event_type='Lock' and lower(ltrim(query)) like 'insert into transacao_financeira%'
+                                """, Long.class);
+                        if (esperando >= 2) break;
+                        Thread.sleep(20);
+                    }
+                    assertThat(esperando).isGreaterThanOrEqualTo(2);
+                    assertThat(a.isDone()).isFalse(); assertThat(b.isDone()).isFalse();
+                    ancora.rollback(); // A âncora nunca vira um cadastro real.
+                    int statusA = a.get(10, TimeUnit.SECONDS);
+                    int statusB = b.get(10, TimeUnit.SECONDS);
+                    assertThat(List.of(statusA, statusB)).containsExactlyInAnyOrder(201, diferentes ? 409 : 200);
+                    assertThat(jdbc.queryForObject("select count(*) from transacao_financeira where chave_operacao=?", Long.class, chave)).isEqualTo(1);
+                    var id = idDaChave(chave);
+                    assertThat(jdbc.queryForObject("select jsonb_array_length(historico_alteracoes) from transacao_financeira where id=?", Integer.class, id)).isEqualTo(1);
+                    assertThat(jdbc.queryForObject("select valor from transacao_financeira where id=?", java.math.BigDecimal.class, id))
+                            .isEqualByComparingTo(statusA == 201 || !diferentes ? "100.00" : "101.00");
+                } finally { ancora.rollback(); }
+            }
+        } finally { jdbc.update("delete from transacao_financeira where chave_operacao=?", chave); }
+    }
+
+    @org.junit.jupiter.api.Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-711 Correções concorrentes com a mesma versão não perdem alterações ou eventos")
+    void correcoesConcorrentes() throws Exception {
+        var id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            try (var bloqueio = jdbc.getDataSource().getConnection()) {
+                bloqueio.setAutoCommit(false);
+                try {
+                    try (var stmt = bloqueio.prepareStatement("select id from transacao_financeira where id=? for update")) {
+                        stmt.setObject(1, id);
+                        try (var rs = stmt.executeQuery()) { assertThat(rs.next()).isTrue(); }
+                    }
+                    var a = executor.submit(() -> corrigirConcorrente(id, "Primeira"));
+                    var b = executor.submit(() -> corrigirConcorrente(id, "Segunda"));
+                    aguardarLeiturasBloqueadas();
+                    bloqueio.commit();
+                    int statusA = a.get(10, TimeUnit.SECONDS);
+                    int statusB = b.get(10, TimeUnit.SECONDS);
+                    assertThat(List.of(statusA, statusB)).containsExactlyInAnyOrder(200, 409);
+                    assertThat(snapshot(id).get("descricao")).isEqualTo(statusA == 200 ? "Primeira" : "Segunda");
+                    assertThat(versao(id)).isEqualTo(1);
+                    assertThat(jdbc.queryForObject("select jsonb_array_length(historico_alteracoes) from transacao_financeira where id=?", Integer.class, id)).isEqualTo(1);
+                } finally { bloqueio.rollback(); }
+            }
+        } finally {
+            jdbc.update("delete from transacao_financeira where id=?", id);
+            jdbc.update("delete from animal where id=?", antes.get("centro_custo_id"));
+        }
+    }
+
+    private int corrigirConcorrente(java.util.UUID id, String descricao) throws Exception {
+        return mvc.perform(patch("/api/v1/financeiro/lancamentos/{id}", id)
+                        .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":0,\"motivo\":\"Ajuste\",\"descricao\":\"" + descricao + "\"}"))
+                .andReturn().getResponse().getStatus();
+    }
+
+    @org.junit.jupiter.api.Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-711 @Version impede sobrescrita com entidade JPA desatualizada")
+    void controleOtimistaJpa() {
+        var id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        try (var a = entityManagerFactory.createEntityManager(); var b = entityManagerFactory.createEntityManager()) {
+            a.getTransaction().begin();
+            try {
+                var antigo = a.find(com.br.infra.persistence.entity.DespesaEntity.class, id);
+                b.getTransaction().begin();
+                var atual = b.find(com.br.infra.persistence.entity.DespesaEntity.class, id);
+                atual.definirDadosFinanceiros("Atualização vencedora", "PENDENTE", atual.getDataVencimento(), null);
+                b.getTransaction().commit();
+                antigo.definirDadosFinanceiros("Atualização obsoleta", "PENDENTE", antigo.getDataVencimento(), null);
+                assertThat(org.assertj.core.api.Assertions.catchThrowable(a::flush))
+                        .isInstanceOf(jakarta.persistence.OptimisticLockException.class);
+            } finally {
+                if (a.getTransaction().isActive()) a.getTransaction().rollback();
+                if (b.getTransaction().isActive()) b.getTransaction().rollback();
+            }
+            assertThat(snapshot(id).get("descricao")).isEqualTo("Atualização vencedora");
+            assertThat(versao(id)).isEqualTo(1);
+        } finally {
+            jdbc.update("delete from transacao_financeira where id=?", id);
+            jdbc.update("delete from animal where id=?", antes.get("centro_custo_id"));
+        }
     }
 }

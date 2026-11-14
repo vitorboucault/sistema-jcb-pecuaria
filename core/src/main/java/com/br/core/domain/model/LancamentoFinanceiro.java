@@ -30,6 +30,7 @@ public final class LancamentoFinanceiro {
     private final LocalDate dataEfetivacao;
     private final TipoDeCusto tipoDeCusto;
     private final UUID referenciaId;
+    private final MetadadosFinanceiros metadados;
 
     public LancamentoFinanceiro(
             TipoLancamentoFinanceiro tipo, String descricao, BigDecimal valor,
@@ -76,6 +77,56 @@ public final class LancamentoFinanceiro {
         this.dataEfetivacao = dataEfetivacao;
         this.tipoDeCusto = tipoDeCusto;
         this.referenciaId = referenciaId;
+        this.metadados = MetadadosFinanceiros.inicial();
+    }
+
+    private LancamentoFinanceiro(LancamentoFinanceiro l, MetadadosFinanceiros metadados) {
+        this.id = l.id; this.tipo = l.tipo; this.descricao = l.descricao; this.valor = l.valor;
+        this.categoria = l.categoria; this.dataReferencia = l.dataReferencia;
+        this.dataVencimento = l.dataVencimento; this.situacao = l.situacao;
+        this.dataEfetivacao = l.dataEfetivacao; this.tipoDeCusto = l.tipoDeCusto;
+        this.referenciaId = l.referenciaId; this.metadados = java.util.Objects.requireNonNull(metadados);
+    }
+
+    public LancamentoFinanceiro comMetadados(MetadadosFinanceiros metadados) {
+        return new LancamentoFinanceiro(this, metadados);
+    }
+
+    public void exigirAtivo() {
+        if (metadados.excluidoEm() != null) throw new IllegalStateException("Lançamento excluído.");
+    }
+
+    public void exigirVersao(long versao) {
+        if (versao != metadados.versao()) throw new IllegalStateException("Versão desatualizada.");
+    }
+
+    public static String validarMotivo(String motivo) {
+        if (motivo == null || motivo.isBlank()) throw new IllegalArgumentException("O motivo é obrigatório.");
+        return motivo.strip();
+    }
+
+    public void exigirMesmoCadastro(LancamentoFinanceiro candidato) {
+        var original = metadados.historico().stream().filter(e -> e.acao().equals("CADASTRO"))
+                .findFirst().orElseThrow(() -> new IllegalStateException("Conteúdo original indisponível."));
+        if (!original.depois().equals(ConteudoFinanceiro.from(candidato)))
+            throw new IllegalStateException("Chave de operação já utilizada com outro conteúdo.");
+    }
+
+    public LancamentoFinanceiro corrigir(CorrecaoFinanceira c) {
+        exigirAtivo();
+        String nomeCategoria = c.categoria().ou(((Enum<?>) categoria).name());
+        if (nomeCategoria == null) throw new IllegalArgumentException("A categoria é obrigatória.");
+        CategoriaFinanceira novaCategoria;
+        try {
+            novaCategoria = tipo == TipoLancamentoFinanceiro.DESPESA
+                    ? CategoriaDespesa.valueOf(nomeCategoria) : CategoriaReceita.valueOf(nomeCategoria);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Categoria inválida para o tipo de lançamento.");
+        }
+        return new LancamentoFinanceiro(id, tipo, c.descricao().ou(descricao), c.valor().ou(valor), novaCategoria,
+                c.dataReferencia().ou(dataReferencia), c.dataVencimento().ou(dataVencimento),
+                c.situacao().ou(situacao), c.dataEfetivacao().ou(dataEfetivacao),
+                c.tipoDeCusto().ou(tipoDeCusto), c.referenciaId().ou(referenciaId)).comMetadados(metadados);
     }
 
     private static void validarIdentificacao(UUID id, TipoLancamentoFinanceiro tipo) {
@@ -164,6 +215,7 @@ public final class LancamentoFinanceiro {
     }
 
     private LancamentoFinanceiro efetivar(TipoLancamentoFinanceiro tipoEsperado, LocalDate data) {
+        exigirAtivo();
         if (tipo != tipoEsperado) {
             throw new IllegalStateException("A ação de confirmação é incompatível com o tipo do lançamento.");
         }
@@ -176,7 +228,7 @@ public final class LancamentoFinanceiro {
             return this;
         }
         return new LancamentoFinanceiro(id, tipo, descricao, valor, categoria, dataReferencia,
-                dataVencimento, SituacaoFinanceira.EFETIVADO, data, tipoDeCusto, referenciaId);
+                dataVencimento, SituacaoFinanceira.EFETIVADO, data, tipoDeCusto, referenciaId).comMetadados(metadados);
     }
 
     public UUID getId() { return id; }
@@ -190,4 +242,5 @@ public final class LancamentoFinanceiro {
     public LocalDate getDataEfetivacao() { return dataEfetivacao; }
     public TipoDeCusto getTipoDeCusto() { return tipoDeCusto; }
     public UUID getReferenciaId() { return referenciaId; }
+    public MetadadosFinanceiros getMetadados() { return metadados; }
 }

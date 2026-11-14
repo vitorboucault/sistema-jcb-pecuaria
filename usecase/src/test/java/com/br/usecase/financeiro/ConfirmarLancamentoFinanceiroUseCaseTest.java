@@ -34,7 +34,7 @@ class ConfirmarLancamentoFinanceiroUseCaseTest {
         var confirmado = executar(repository, tipo, original.getId(), DATA);
         var ordem = inOrder(repository);
         ordem.verify(repository).buscarPorIdParaAtualizacao(original.getId());
-        ordem.verify(repository).salvar(confirmado);
+        ordem.verify(repository).salvarAuditado(confirmado, tipo == TipoLancamentoFinanceiro.DESPESA ? "PAGAMENTO" : "RECEBIMENTO", null);
         verifyNoMoreInteractions(repository);
         assertThat(confirmado).usingRecursiveComparison().ignoringFields("situacao", "dataEfetivacao").isEqualTo(original);
         assertThat(confirmado.getSituacao()).isEqualTo(SituacaoFinanceira.EFETIVADO);
@@ -83,7 +83,7 @@ class ConfirmarLancamentoFinanceiroUseCaseTest {
                 ? original.confirmarPagamento(DATA) : original.confirmarRecebimento(DATA);
         when(repository.buscarPorIdParaAtualizacao(original.getId())).thenReturn(Optional.of(efetivado));
         assertThatThrownBy(() -> executar(repository, tipo, original.getId(), DATA.plusDays(1))).isInstanceOf(IllegalStateException.class);
-        verify(repository, never()).salvar(any());
+        verify(repository, never()).salvarAuditado(any(), any(), any());
         verify(repository, never()).buscarPorId(any());
     }
 
@@ -95,8 +95,9 @@ class ConfirmarLancamentoFinanceiroUseCaseTest {
 
     private LancamentoFinanceiro executar(LancamentoFinanceiroRepository repository, TipoLancamentoFinanceiro tipo,
                                         UUID id, LocalDate data) {
+        when(repository.salvarAuditado(any(), any(), any())).thenAnswer(invocacao -> invocacao.getArgument(0));
         return tipo == TipoLancamentoFinanceiro.DESPESA
-                ? new ConfirmarPagamentoUseCase(repository).executar(id, data)
-                : new ConfirmarRecebimentoUseCase(repository).executar(id, data);
+                ? new ConfirmarPagamentoUseCase(repository).executar(id, data, 0)
+                : new ConfirmarRecebimentoUseCase(repository).executar(id, data, 0);
     }
 }

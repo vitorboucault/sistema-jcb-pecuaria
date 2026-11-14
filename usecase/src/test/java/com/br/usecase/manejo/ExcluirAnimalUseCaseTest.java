@@ -122,7 +122,7 @@ class ExcluirAnimalUseCaseTest {
 
         useCase.executar(animalId);
 
-        verify(despesaRepository).excluirPorId(despesaCompra.getId());
+        verify(despesaRepository).excluirPorId(despesaCompra.getId(), "Exclusão do animal " + despesaCompra.getReferenciaId());
         verify(animalRepository).excluirPorId(animalId);
     }
 
@@ -239,7 +239,7 @@ class ExcluirAnimalUseCaseTest {
         useCase.executar(animalId);
 
         verify(pesagemRepository).excluirPorId(pesagemInicial.getId());
-        verify(despesaRepository).excluirPorId(despesaCompra.getId());
+        verify(despesaRepository).excluirPorId(despesaCompra.getId(), "Exclusão do animal " + despesaCompra.getReferenciaId());
         verify(animalRepository).excluirPorId(animalId);
     }
 

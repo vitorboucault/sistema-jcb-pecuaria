@@ -24,7 +24,8 @@ public record RegistrarLancamentoFinanceiroRequest(
         @NotNull SituacaoFinanceira situacao,
         LocalDate dataEfetivacao,
         @NotNull TipoDeCusto tipoDeCusto,
-        UUID referenciaId
+        UUID referenciaId,
+        @NotNull UUID chaveOperacao
 ) {
     public RegistrarLancamentoFinanceiroCommand toCommand() {
         return new RegistrarLancamentoFinanceiroCommand(tipo, descricao, valor, converterCategoria(),

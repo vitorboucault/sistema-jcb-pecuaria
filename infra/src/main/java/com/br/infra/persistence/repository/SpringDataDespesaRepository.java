@@ -19,15 +19,17 @@ import java.util.UUID;
 
 @Repository
 public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity, UUID> {
+    Optional<DespesaEntity> findByChaveOperacao(UUID chaveOperacao);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")
     Optional<DespesaEntity> buscarPorIdParaAtualizacao(@Param("id") UUID id);
 
-    Page<DespesaEntity> findByTipo(String tipo, Pageable pageable);
-    List<DespesaEntity> findByTipoAndCentroCustoIdAndTipoCentroCusto(String tipo, UUID centroCustoId, String tipoCentroCusto);
-    List<DespesaEntity> findByTipoAndDataTransacaoBetween(String tipo, LocalDate inicio, LocalDate fim);
-    boolean existsByTipoAndCentroCustoIdAndTipoCentroCusto(String tipo, UUID centroCustoId, String tipoCentroCusto);
+    Page<DespesaEntity> findByTipoAndExcluidoEmIsNull(String tipo, Pageable pageable);
+    List<DespesaEntity> findByTipoAndCentroCustoIdAndTipoCentroCustoAndExcluidoEmIsNull(String tipo, UUID centroCustoId, String tipoCentroCusto);
+    List<DespesaEntity> findByTipoAndDataTransacaoBetweenAndExcluidoEmIsNull(String tipo, LocalDate inicio, LocalDate fim);
+    boolean existsByTipoAndCentroCustoIdAndTipoCentroCustoAndExcluidoEmIsNull(String tipo, UUID centroCustoId, String tipoCentroCusto);
 
-    @Query("SELECT COALESCE(SUM(d.valor), 0.0) FROM DespesaEntity d WHERE d.tipo = 'DESPESA' AND d.dataTransacao BETWEEN :inicio AND :fim")
+    @Query("SELECT COALESCE(SUM(d.valor), 0.0) FROM DespesaEntity d WHERE d.excluidoEm IS NULL AND d.tipo = 'DESPESA' AND d.dataTransacao BETWEEN :inicio AND :fim")
     BigDecimal somarDespesasNoPeriodo(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim);
 }

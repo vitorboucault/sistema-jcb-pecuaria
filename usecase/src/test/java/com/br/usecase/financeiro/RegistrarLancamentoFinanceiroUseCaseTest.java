@@ -44,6 +44,32 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
     @Mock private LoteRepository lotes;
     @Mock private PastoRepository pastos;
     @InjectMocks private RegistrarLancamentoFinanceiroUseCase useCase;
+    private final UUID chave = UUID.randomUUID();
+
+    @org.junit.jupiter.api.Test
+    @DisplayName("@spec:AC-702 Reenvio compara original sem revalidar centro ou gravar; conteúdo diferente é conflito")
+    void reenviaCadastroOriginal() {
+        var command = command(BigDecimal.TEN, CategoriaDespesa.ENERGIA, DATA, SituacaoFinanceira.PENDENTE,
+                null, TipoDeCusto.GERAL, null);
+        var original = LancamentoFinanceiro.builder().tipo(command.tipo()).descricao(command.descricao()).valor(command.valor())
+                .categoria(command.categoria()).dataReferencia(command.dataReferencia()).situacao(command.situacao())
+                .tipoDeCusto(command.tipoDeCusto()).build();
+        UUID chave = UUID.randomUUID();
+        var evento = new com.br.core.domain.model.EventoFinanceiro("CADASTRO", "USUARIO:dono", java.time.Instant.now(),
+                null, null, com.br.core.domain.model.ConteudoFinanceiro.from(original), 0, null, null, null);
+        var existente = original.comMetadados(new com.br.core.domain.model.MetadadosFinanceiros(0, chave, null,
+                null, null, null, null, null, null, java.util.List.of(evento)));
+        when(repository.buscarPorChaveOperacao(chave)).thenReturn(Optional.of(existente));
+        var resultado = useCase.executar(command, chave);
+        assertThat(resultado.criado()).isFalse();
+        assertThat(resultado.lancamento()).isSameAs(existente);
+        var diferente = command(new BigDecimal("11"), CategoriaDespesa.ENERGIA, DATA,
+                SituacaoFinanceira.PENDENTE, null, TipoDeCusto.GERAL, null);
+        assertThatThrownBy(() -> useCase.executar(diferente, chave)).isInstanceOf(IllegalStateException.class);
+        verify(repository, never()).salvar(any());
+        verify(repository, never()).cadastrarIdempotente(any(), any());
+        verifyNoInteractions(animais, lotes, pastos);
+    }
 
     @ParameterizedTest
     @CsvSource({"DESPESA,PENDENTE", "RECEITA,PENDENTE", "DESPESA,EFETIVADO", "RECEITA,EFETIVADO"})
@@ -55,9 +81,12 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
                 new BigDecimal("150.50"), categoria, DATA, DATA.plusDays(5), situacao,
                 situacao == SituacaoFinanceira.EFETIVADO ? DATA.plusDays(1) : null, TipoDeCusto.GERAL, null);
 
-        LancamentoFinanceiro resultado = useCase.executar(command);
+        when(repository.cadastrarIdempotente(any(), eq(chave))).thenAnswer(i ->
+                new com.br.core.domain.model.ResultadoCadastroFinanceiro(i.getArgument(0), true));
+        LancamentoFinanceiro resultado = executar(command);
 
-        verify(repository).salvar(resultado);
+        verify(repository).buscarPorChaveOperacao(chave);
+        verify(repository).cadastrarIdempotente(resultado, chave);
         verifyNoMoreInteractions(repository);
         verifyNoInteractions(animais, lotes, pastos);
         assertThat(resultado.getId()).isNotNull();
@@ -82,25 +111,27 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
             case PASTO -> when(pastos.buscarPorId(id)).thenReturn(Optional.of(mock(Pasto.class)));
             default -> throw new AssertionError(centro);
         }
-        var resultado = useCase.executar(command(new BigDecimal("10.00"), CategoriaDespesa.ENERGIA,
+        when(repository.cadastrarIdempotente(any(), eq(chave))).thenAnswer(i ->
+                new com.br.core.domain.model.ResultadoCadastroFinanceiro(i.getArgument(0), true));
+        var resultado = executar(command(new BigDecimal("10.00"), CategoriaDespesa.ENERGIA,
                 DATA, SituacaoFinanceira.PENDENTE, null, centro, id));
         switch (centro) {
             case ANIMAL -> {
                 var ordem = inOrder(animais, repository);
                 ordem.verify(animais).buscarPorId(id);
-                ordem.verify(repository).salvar(resultado);
+                ordem.verify(repository).cadastrarIdempotente(resultado, chave);
                 verifyNoInteractions(lotes, pastos);
             }
             case LOTE -> {
                 var ordem = inOrder(lotes, repository);
                 ordem.verify(lotes).buscarPorId(id);
-                ordem.verify(repository).salvar(resultado);
+                ordem.verify(repository).cadastrarIdempotente(resultado, chave);
                 verifyNoInteractions(animais, pastos);
             }
             case PASTO -> {
                 var ordem = inOrder(pastos, repository);
                 ordem.verify(pastos).buscarPorId(id);
-                ordem.verify(repository).salvar(resultado);
+                ordem.verify(repository).cadastrarIdempotente(resultado, chave);
                 verifyNoInteractions(animais, lotes);
             }
             default -> throw new AssertionError(centro);
@@ -114,10 +145,11 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
     @DisplayName("@spec:AC-701 Centro inexistente rejeita cadastro sem persistência")
     void rejeitaCentroInexistente(TipoDeCusto centro) {
         UUID id = UUID.randomUUID();
-        assertThatThrownBy(() -> useCase.executar(command(new BigDecimal("10.00"), CategoriaDespesa.ENERGIA,
+        assertThatThrownBy(() -> executar(command(new BigDecimal("10.00"), CategoriaDespesa.ENERGIA,
                 DATA, SituacaoFinanceira.PENDENTE, null, centro, id)))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("não encontrado");
-        verifyNoInteractions(repository);
+        verify(repository).buscarPorChaveOperacao(chave);
+        verify(repository, never()).cadastrarIdempotente(any(), any());
         switch (centro) {
             case ANIMAL -> verify(animais).buscarPorId(id);
             case LOTE -> verify(lotes).buscarPorId(id);
@@ -130,7 +162,7 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
     @MethodSource("invalidos")
     @DisplayName("@spec:AC-701 Invariantes do domínio rejeitam cadastro antes de acessar portas")
     void rejeitaInvariantes(RegistrarLancamentoFinanceiroCommand command) {
-        assertThatThrownBy(() -> useCase.executar(command)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> executar(command)).isInstanceOf(IllegalArgumentException.class);
         verifyNoInteractions(repository, animais, lotes, pastos);
     }
 
@@ -149,6 +181,10 @@ class RegistrarLancamentoFinanceiroUseCaseTest {
                 command(BigDecimal.TEN, CategoriaDespesa.ENERGIA, DATA, SituacaoFinanceira.PENDENTE, null, TipoDeCusto.GERAL, UUID.randomUUID()),
                 command(BigDecimal.TEN, CategoriaDespesa.ENERGIA, DATA, SituacaoFinanceira.PENDENTE, null, TipoDeCusto.ANIMAL, null)
         ));
+    }
+
+    private LancamentoFinanceiro executar(RegistrarLancamentoFinanceiroCommand command) {
+        return useCase.executar(command, chave).lancamento();
     }
 
     private static RegistrarLancamentoFinanceiroCommand command(BigDecimal valor, CategoriaFinanceira categoria,

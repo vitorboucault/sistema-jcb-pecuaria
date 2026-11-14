@@ -88,6 +88,6 @@ public class ExcluirAnimalUseCase {
         pesagens.stream()
                 .filter(pesagem -> pesagem.getOrigem() == OrigemPesagem.CADASTRO_INICIAL)
                 .forEach(pesagem -> pesagemRepository.excluirPorId(pesagem.getId()));
-        despesas.forEach(despesa -> despesaRepository.excluirPorId(despesa.getId()));
+        despesas.forEach(despesa -> despesaRepository.excluirPorId(despesa.getId(), "Exclusão do animal " + despesa.getReferenciaId()));
     }
 }

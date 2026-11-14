@@ -13,6 +13,7 @@ import java.util.UUID;
 public interface DespesaRepository {
     void salvar(Despesa despesa);
     void excluirPorId(UUID id);
+    void excluirPorId(UUID id, String motivo);
     List<Despesa> buscarPorLote(UUID loteId);
     List<Despesa> buscarPorAnimal(UUID animalId);
     List<Despesa> buscarPorPeriodo(LocalDate inicio, LocalDate fim);

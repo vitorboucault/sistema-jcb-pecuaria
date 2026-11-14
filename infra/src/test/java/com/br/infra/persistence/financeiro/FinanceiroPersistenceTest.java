@@ -57,7 +57,7 @@ public class FinanceiroPersistenceTest {
         financeiro.salvar(original);
         descarregar();
         var recuperado = financeiro.buscarPorId(original.getId()).orElseThrow();
-        assertThat(recuperado).usingRecursiveComparison().isEqualTo(original);
+        assertThat(recuperado).usingRecursiveComparison().ignoringFields("metadados").isEqualTo(original);
         assertThat(financeiro.buscarPorId(UUID.randomUUID())).isEmpty();
     }
 
@@ -78,7 +78,7 @@ public class FinanceiroPersistenceTest {
         financeiro.salvar(original);
         descarregar();
         assertThat(financeiro.buscarPorId(original.getId()).orElseThrow())
-                .usingRecursiveComparison().isEqualTo(original);
+                .usingRecursiveComparison().ignoringFields("metadados").isEqualTo(original);
     }
 
     @Test
@@ -141,8 +141,8 @@ public class FinanceiroPersistenceTest {
         despesas.salvar(visao);
         descarregar();
         assertThat(financeiro.buscarPorId(original.getId()).orElseThrow())
-                .usingRecursiveComparison().isEqualTo(original);
-        financeiro.salvar(original);
+                .usingRecursiveComparison().ignoringFields("metadados").isEqualTo(original);
+        financeiro.salvar(financeiro.buscarPorId(original.getId()).orElseThrow());
         descarregar();
         var entity = jpa.findById(original.getId()).orElseThrow();
         assertThat(entity.getOrigemTipo()).isEqualTo("COMPRA_ANIMAL");

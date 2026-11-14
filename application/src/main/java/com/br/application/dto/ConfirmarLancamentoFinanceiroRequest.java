@@ -5,9 +5,9 @@ import jakarta.validation.constraints.NotNull;
 
 import java.time.LocalDate;
 
-public record ConfirmarLancamentoFinanceiroRequest(@NotNull LocalDate dataEfetivacao) {
+public record ConfirmarLancamentoFinanceiroRequest(@NotNull LocalDate dataEfetivacao, @NotNull @jakarta.validation.constraints.PositiveOrZero Long versao) {
     @JsonAnySetter
     public void rejeitarCampoDesconhecido(String campo, Object valor) {
-        throw new IllegalArgumentException("A confirmação aceita somente dataEfetivacao.");
+        throw new IllegalArgumentException("A confirmação aceita somente dataEfetivacao e versao.");
     }
 }

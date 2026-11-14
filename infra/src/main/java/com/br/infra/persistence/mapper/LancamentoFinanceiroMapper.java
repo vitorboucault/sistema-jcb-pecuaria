@@ -20,6 +20,7 @@ public class LancamentoFinanceiroMapper {
                 lancamento.getReferenciaId(), lancamento.getTipoDeCusto().name());
         entity.definirDadosFinanceiros(lancamento.getDescricao(), lancamento.getSituacao().name(),
                 lancamento.getDataVencimento(), lancamento.getDataEfetivacao());
+        entity.definirOrigem(lancamento.getMetadados().origemTipo(), lancamento.getMetadados().origemId());
         return entity;
     }
 
@@ -30,7 +31,10 @@ public class LancamentoFinanceiroMapper {
         return new LancamentoFinanceiro(entity.getId(), tipo, entity.getDescricao(), entity.getValor(),
                 categoria, entity.getDataTransacao(), entity.getDataVencimento(),
                 SituacaoFinanceira.valueOf(entity.getSituacao()), entity.getDataEfetivacao(),
-                TipoDeCusto.valueOf(entity.getTipoCentroCusto()), entity.getCentroCustoId());
+                TipoDeCusto.valueOf(entity.getTipoCentroCusto()), entity.getCentroCustoId()).comMetadados(new com.br.core.domain.model.MetadadosFinanceiros(
+                        entity.getVersao() == null ? 0 : entity.getVersao(), entity.getChaveOperacao(), entity.getExcluidoEm(),
+                        entity.getCriadoEm(), entity.getCriadoPor(), entity.getAtualizadoEm(), entity.getAtualizadoPor(),
+                        entity.getOrigemTipo(), entity.getOrigemId(), HistoricoFinanceiroJson.ler(entity.getHistoricoAlteracoes())));
     }
 
 }

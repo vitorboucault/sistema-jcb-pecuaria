@@ -56,12 +56,12 @@ class FinanceiroPostgresIT extends FinanceiroPersistenceTest {
     }
 
     @Test
-    @DisplayName("@spec:AC-700 @spec:AC-712 PostgreSQL vazio recebe V1–V12 e rejeita novos registros incompletos")
+    @DisplayName("@spec:AC-700 @spec:AC-712 PostgreSQL vazio recebe V1–V13 e rejeita novos registros incompletos")
     void migraBancoVazioEValidaConstraints() throws Exception {
         var flyway = migrador(BANCO, "latest");
         flyway.validate();
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("12");
-        assertThat(flyway.info().applied()).hasSize(12);
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("13");
+        assertThat(flyway.info().applied()).hasSize(13);
         assertThat(flyway.migrate().migrationsExecuted).isZero();
         try (var conexao = DriverManager.getConnection(BANCO.getJdbcUrl(), BANCO.getUsername(), BANCO.getPassword());
              var stmt = conexao.createStatement()) {
@@ -90,5 +90,48 @@ class FinanceiroPostgresIT extends FinanceiroPersistenceTest {
     private Flyway migrador(PostgreSQLContainer banco, String alvo) {
         return Flyway.configure().dataSource(banco.getJdbcUrl(), banco.getUsername(), banco.getPassword())
                 .locations("classpath:db/migration").target(alvo).load();
+    }
+
+    @Test
+    @DisplayName("@spec:AC-702 @spec:AC-711 V13 preserva lançamentos existentes e restringe chave e histórico")
+    void v13PreservaDadosSemInventarHistorico() throws Exception {
+        try (var banco = new PostgreSQLContainer("postgres:17-alpine")) {
+            banco.start();
+            migrador(banco, "12").migrate();
+            try (var conexao = DriverManager.getConnection(banco.getJdbcUrl(), banco.getUsername(), banco.getPassword());
+                 var stmt = conexao.createStatement()) {
+                var id = java.util.UUID.randomUUID();
+                stmt.executeUpdate("""
+                        insert into transacao_financeira
+                        (id,tipo,data_transacao,valor,categoria,tipo_centro_custo,descricao,situacao,data_efetivacao)
+                        values ('%s','DESPESA','2025-01-10',100.00,'ENERGIA','GERAL','Energia','EFETIVADO','2025-01-11')
+                        """.formatted(id));
+                assertThat(migrador(banco, "latest").migrate().migrationsExecuted).isEqualTo(1);
+                migrador(banco, "latest").validate();
+                try (var rs = stmt.executeQuery("select * from transacao_financeira where id='" + id + "'")) {
+                    assertThat(rs.next()).isTrue();
+                    assertThat(rs.getObject("id", java.util.UUID.class)).isEqualTo(id);
+                    assertThat(rs.getBigDecimal("valor")).isEqualByComparingTo("100.00");
+                    assertThat(rs.getString("descricao")).isEqualTo("Energia");
+                    assertThat(rs.getString("situacao")).isEqualTo("EFETIVADO");
+                    assertThat(rs.getDate("data_efetivacao").toLocalDate()).isEqualTo("2025-01-11");
+                    assertThat(rs.getLong("versao")).isZero();
+                    assertThat(rs.getString("historico_alteracoes")).isEqualTo("[]");
+                    for (String campo : new String[]{"chave_operacao", "excluido_em", "criado_em", "criado_por", "atualizado_em", "atualizado_por"}) {
+                        assertThat(rs.getObject(campo)).as(campo).isNull();
+                    }
+                }
+                var chave = java.util.UUID.randomUUID();
+                stmt.executeUpdate("update transacao_financeira set chave_operacao='" + chave + "' where id='" + id + "'");
+                assertThatThrownBy(() -> stmt.executeUpdate("""
+                        insert into transacao_financeira
+                        (tipo,data_transacao,valor,categoria,tipo_centro_custo,descricao,situacao,chave_operacao)
+                        values ('DESPESA','2025-01-10',100.00,'ENERGIA','GERAL','Energia','PENDENTE','%s')
+                        """.formatted(chave))).isInstanceOf(SQLException.class).extracting("SQLState").isEqualTo("23505");
+                assertThatThrownBy(() -> stmt.executeUpdate("update transacao_financeira set historico_alteracoes='{}'"))
+                        .isInstanceOf(SQLException.class).extracting("SQLState").isEqualTo("23514");
+                assertThat(migrador(banco, "latest").migrate().migrationsExecuted).isZero();
+            }
+        }
     }
 }

@@ -311,3 +311,24 @@ Implementação nesta FIN-001; vendas múltiplas e integração automática (spr
 ## Definição de pronto e validação futura
 
 FIN-001 entrega spec, tarefas e documentação de produto revisáveis. Os critérios AC-700–AC-715 são compromissos futuros: cada um exigirá teste com `@spec:AC-xxx`, no domínio, usecase, MockMvc ou persistência conforme camada. Nenhum teste será criado ou marcado como PASS nesta tarefa documental. Audit pode informar critérios sem testes/provas e perguntas abertas; isso não significa implementação concluída. FIN-006 só fecha a feature com harness e gate SDD executados e resultados registrados.
+
+## Contrato implementado FIN-002.5
+
+Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. O backend agora oferece correção, exclusão lógica, histórico, versão e idempotência; recorrências, consultas por período/resumo e frontend permanecem nas próximas entregas.
+
+| Operação | Contrato atual |
+|---|---|
+| POST /api/v1/financeiro/lancamentos | chaveOperacao UUID obrigatória; primeiro cadastro 201, reenvio equivalente 200, conteúdo divergente 409 |
+| GET /api/v1/financeiro/lancamentos/{id} | 200 ativo; 404 inexistente ou excluído |
+| POST /api/v1/financeiro/lancamentos/{id}/pagar ou /receber | dataEfetivacao e versao obrigatórias; 200, conflito de tipo/data/versão 409 |
+| PATCH /api/v1/financeiro/lancamentos/{id} | motivo e versao obrigatórios; campos ausentes preservam valores; null limpa campos opcionais; 200 ou 400/404/409 |
+| DELETE /api/v1/financeiro/lancamentos/{id} | body com motivo e versao obrigatórios; 204; repetição sem escrita, mesmo com versão anterior |
+| GET /api/v1/financeiro/lancamentos/{id}/historico | lista de eventos 200 mesmo após exclusão; inexistente 404 |
+
+PATCH aceita descricao, valor, categoria, dataReferencia, dataVencimento, situacao, dataEfetivacao, tipoDeCusto e referenciaId. Identidade, tipo, origem e chave são imutáveis. Para desfazer confirmação, enviar situacao PENDENTE e dataEfetivacao null; invariantes e centros são revalidados. Mutações de excluídos retornam 409, exceto a repetição de DELETE.
+
+Versões são valores opacos retornados pelo servidor. Confirmação repetida com a mesma data retorna o estado já efetivado sem evento ou incremento, mesmo com versão anterior. Mantido bloqueio pessimista e adicionado controle otimista JPA. Campos extras nas mutações são rejeitados; autoria é obtida exclusivamente da autenticação ou INTERNO:SISTEMA.
+
+Cada evento JSONB registra acao, autor, instante, motivo, antes, depois, versao, origemTipo/origemId e excluidoEm. Conteúdo original do CADASTRO é normalizado (descrição e valor monetário) e preservado para comparar reenvios após correções. Reenvio após exclusão retorna o mesmo lançamento excluído, sem ressuscitá-lo. Chaves diferentes permitem conteúdos iguais. UNIQUE e transação serializam a disputa da mesma chave no PostgreSQL.
+
+V13 evolui a tabela existente sem criar histórico retroativo. Datas/autores desconhecidos continuam ausentes. Auditoria é financeira e transacional, com instantes UTC em microssegundos. Consultas/somatórios operacionais ignoram excluídos; exclusão de animal preserva a linha financeira e registra seu motivo. Não há novas tabelas nem alterações nas migrations V1–V12.

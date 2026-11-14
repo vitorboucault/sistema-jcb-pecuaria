@@ -65,7 +65,7 @@ public class FinanceiroHttpTest {
         UUID id = inserirPendente(tipo);
         var antes = snapshot(id);
         mvc.perform(post(URL + "/{id}/" + acao, id).header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"dataEfetivacao\":\"2025-01-11\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
                 .andExpect(jsonPath("$.situacao").value("EFETIVADO"))
                 .andExpect(jsonPath("$.dataEfetivacao").value("2025-01-11"))
@@ -76,6 +76,8 @@ public class FinanceiroHttpTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.situacao").value("EFETIVADO"))
                 .andExpect(jsonPath("$.dataEfetivacao").value("2025-01-11"));
         var depois = snapshot(id);
+        assertThat(((Number) depois.get("versao")).longValue()).isEqualTo(((Number) antes.get("versao")).longValue() + 1);
+        assertThat(depois.get("historico_alteracoes")).isNotEqualTo(antes.get("historico_alteracoes"));
         assertThat(depois.get("situacao")).isEqualTo("EFETIVADO");
         assertThat(depois.get("data_efetivacao")).isEqualTo(java.sql.Date.valueOf("2025-01-11"));
         assertThat(semEfetivacao(depois)).isEqualTo(semEfetivacao(antes));
@@ -86,12 +88,12 @@ public class FinanceiroHttpTest {
     @DisplayName("@spec:AC-704 Mesma data retorna 200; outra data retorna 409 sem alterar o lançamento efetivado")
     void repeteConfirmacao(String tipo, String acao) throws Exception {
         UUID id = inserirPendente(tipo);
-        String primeira = confirmar(id, acao, "{\"dataEfetivacao\":\"2025-01-11\"}", 200);
+        String primeira = confirmar(id, acao, "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 200);
         entityManager.flush();
         var antes = snapshot(id);
-        String repetida = confirmar(id, acao, "{\"dataEfetivacao\":\"2025-01-11\"}", 200);
+        String repetida = confirmar(id, acao, "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 200);
         assertThat(repetida).isEqualTo(primeira);
-        confirmar(id, acao, "{\"dataEfetivacao\":\"2025-01-12\"}", 409);
+        confirmar(id, acao, "{\"versao\":0,\"dataEfetivacao\":\"2025-01-12\"}", 409);
         assertThat(snapshot(id)).isEqualTo(antes);
     }
 
@@ -105,7 +107,7 @@ public class FinanceiroHttpTest {
             jdbc.update("update transacao_financeira set situacao='EFETIVADO', data_efetivacao='2025-01-11' where id=?", id);
         }
         var antes = snapshot(id);
-        confirmar(id, acao, "{\"dataEfetivacao\":\"2025-01-11\"}", 409);
+        confirmar(id, acao, "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 409);
         assertThat(snapshot(id)).isEqualTo(antes);
     }
 
@@ -121,12 +123,12 @@ public class FinanceiroHttpTest {
 
     static Stream<org.junit.jupiter.params.provider.Arguments> confirmacoesInvalidas() {
         return Stream.of("DESPESA", "RECEITA").flatMap(tipo -> Stream.of(
-                "{}", "{\"dataEfetivacao\":null}", "{\"dataEfetivacao\":\"inválida\"}",
-                "{\"dataEfetivacao\":\"2025-02-30\"}",
-                "{\"dataEfetivacao\":\"" + LocalDate.now(ZoneId.of("America/Bahia")).plusDays(2) + "\"}",
-                "{\"dataEfetivacao\":\"2025-01-11\",\"valor\":50.00}",
-                "{\"dataEfetivacao\":\"2025-01-11\",\"valorPago\":50.00}",
-                "{\"dataEfetivacao\":\"2025-01-11\",\"versao\":1}"
+                "{}", "{\"versao\":0,\"dataEfetivacao\":null}", "{\"versao\":0,\"dataEfetivacao\":\"inválida\"}",
+                "{\"versao\":0,\"dataEfetivacao\":\"2025-02-30\"}",
+                "{\"versao\":0,\"dataEfetivacao\":\"" + LocalDate.now(ZoneId.of("America/Bahia")).plusDays(2) + "\"}",
+                "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\",\"valor\":50.00}",
+                "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\",\"valorPago\":50.00}",
+                "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\",\"valorParcial\":1}"
         ).map(body -> org.junit.jupiter.params.provider.Arguments.of(tipo, tipo.equals("DESPESA") ? "pagar" : "receber", body)));
     }
 
@@ -134,9 +136,9 @@ public class FinanceiroHttpTest {
     @ValueSource(strings = {"pagar", "receber"})
     @DisplayName("@spec:AC-703 Confirmação de UUID inexistente é 404 e UUID inválido é 400")
     void confirmaUuidInexistenteOuInvalido(String acao) throws Exception {
-        confirmar(UUID.randomUUID(), acao, "{\"dataEfetivacao\":\"2025-01-11\"}", 404);
+        confirmar(UUID.randomUUID(), acao, "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 404);
         mvc.perform(post(URL + "/inválido/" + acao).header("Authorization", "Bearer " + token)
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"dataEfetivacao\":\"2025-01-11\"}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -148,7 +150,7 @@ public class FinanceiroHttpTest {
         var antes = snapshot(id);
         for (String credencial : new String[]{null, "inválido", token(Instant.now().minusSeconds(60))}) {
             var request = post(URL + "/{id}/" + acao, id).contentType(MediaType.APPLICATION_JSON)
-                    .content("{\"dataEfetivacao\":\"2025-01-11\"}");
+                    .content("{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}");
             if (credencial != null) {
                 request.header("Authorization", "Bearer " + credencial);
             }
@@ -175,13 +177,19 @@ public class FinanceiroHttpTest {
     }
 
     protected Map<String, Object> snapshot(UUID id) {
-        return jdbc.queryForMap("select * from transacao_financeira where id=?", id);
+        var resultado = jdbc.queryForMap("select * from transacao_financeira where id=?", id);
+        // H2 retorna JSON como byte[]; comparar seu conteúdo, não identidade do array.
+        resultado.put("historico_alteracoes", jdbc.queryForObject(
+                "select historico_alteracoes from transacao_financeira where id=?", String.class, id));
+        return resultado;
     }
 
     protected Map<String, Object> semEfetivacao(Map<String, Object> original) {
         var copia = new LinkedHashMap<>(original);
         copia.remove("situacao");
         copia.remove("data_efetivacao");
+        copia.remove("versao"); copia.remove("historico_alteracoes");
+        copia.remove("atualizado_em"); copia.remove("atualizado_por");
         return copia;
     }
 
@@ -338,14 +346,268 @@ public class FinanceiroHttpTest {
 
     private static String payload(String tipo, String categoria, String situacao, String efetivacao, String centro, String id) {
         return """
-                {"tipo":"%s","descricao":"  Operação financeira  ","valor":150.50,"categoria":"%s",
+                {"chaveOperacao":"%s","tipo":"%s","descricao":"  Operação financeira  ","valor":150.50,"categoria":"%s",
                  "dataReferencia":"2025-01-10","dataVencimento":"2025-01-15","situacao":"%s",
                  "dataEfetivacao":%s,"tipoDeCusto":"%s","referenciaId":%s}
-                """.formatted(tipo, categoria, situacao, efetivacao, centro, id);
+                """.formatted(UUID.randomUUID(), tipo, categoria, situacao, efetivacao, centro, id);
     }
 
     private static String token(Instant expiracao) {
         return JWT.create().withIssuer("sistemajcb-auth").withSubject("dono").withExpiresAt(expiracao)
                 .sign(Algorithm.HMAC256("test-secret"));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-702 Cadastro idempotente conserva conteúdo original após correção e detecta conflito")
+    void idempotenciaAposCorrecao() throws Exception {
+        UUID chave = UUID.randomUUID();
+        String body = cadastroFinanceiro(chave, "  Energia  ", "100.0");
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.criadoPor").value("USUARIO:dono"));
+        UUID id = idDaChave(chave);
+        long versao = versao(id);
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":" + versao + ",\"motivo\":\"Ajuste\",\"descricao\":\"Corrigida\",\"valor\":120}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.descricao").value("Corrigida"));
+        var antes = snapshot(id);
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(cadastroFinanceiro(chave, "Energia", "100.00")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.valor").value(120));
+        assertThat(snapshot(id)).isEqualTo(antes);
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(cadastroFinanceiro(chave, "Energia", "101.00")))
+                .andExpect(status().isConflict());
+        assertThat(snapshot(id)).isEqualTo(antes);
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content(cadastroFinanceiro(UUID.randomUUID(), "Energia", "100.00")))
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class)).isEqualTo(2);
+        mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].acao").value("CADASTRO"))
+                .andExpect(jsonPath("$[0].depois.descricao").value("Energia"))
+                .andExpect(jsonPath("$[1].acao").value("CORRECAO"))
+                .andExpect(jsonPath("$[1].motivo").value("Ajuste"))
+                .andExpect(jsonPath("$[1].antes.valor").value(100))
+                .andExpect(jsonPath("$[1].depois.valor").value(120));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-711 Exclusão é lógica, idempotente e histórico permanece consultável")
+    void excluiSemApagarEReenviaCadastro() throws Exception {
+        UUID chave = UUID.randomUUID();
+        String body = cadastroFinanceiro(chave, "Energia", "100");
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated());
+        UUID id = idDaChave(chave);
+        long versao = versao(id);
+        mvc.perform(delete(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":" + versao + ",\"motivo\":\"Duplicado\"}"))
+                .andExpect(status().isNoContent());
+        var excluido = snapshot(id);
+        assertThat(excluido.get("excluido_em")).isNotNull();
+        mvc.perform(delete(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":0,\"motivo\":\"Repetição\"}"))
+                .andExpect(status().isNoContent());
+        assertThat(snapshot(id)).isEqualTo(excluido);
+        mvc.perform(get(URL + "/{id}", id).header("Authorization", "Bearer " + token)).andExpect(status().isNotFound());
+        mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1].acao").value("EXCLUSAO"));
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.excluidoEm").isNotEmpty());
+        assertThat(snapshot(id)).isEqualTo(excluido);
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":" + versao(id) + ",\"motivo\":\"Tentar editar\",\"valor\":20}"))
+                .andExpect(status().isConflict());
+        confirmar(id, "pagar", "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 409);
+        assertThat(snapshot(id)).isEqualTo(excluido);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TipoDeCusto.class, names = {"ANIMAL", "LOTE", "PASTO"})
+    @DisplayName("@spec:AC-713 Exclusão remove despesas de páginas, centros, existência e somatórios")
+    void excluidosForaDosIndicadores(TipoDeCusto centro) throws Exception {
+        UUID id = inserirPendente("DESPESA");
+        jdbc.update("update transacao_financeira set tipo_centro_custo=? where id=?", centro.name(), id);
+        var antes = snapshot(id);
+        mvc.perform(delete(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":0,\"motivo\":\"Conta cancelada\"}"))
+                .andExpect(status().isNoContent());
+        var repo = context.getBean(com.br.core.domain.repository.DespesaRepository.class);
+        UUID referencia = (UUID) antes.get("centro_custo_id");
+        assertThat(repo.buscarPorAnimal(referencia)).isEmpty();
+        assertThat(repo.buscarPorLote(referencia)).isEmpty();
+        assertThat(repo.existePorAnimalId(referencia)).isFalse();
+        assertThat(repo.buscarTodosPaginado(0, 20).totalElementos()).isZero();
+        assertThat(repo.buscarPorPeriodo(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 1, 31))).isEmpty();
+        assertThat(repo.somarDespesasNoPeriodo(LocalDate.of(2025, 1, 1), LocalDate.of(2025, 1, 31))).isZero();
+        assertThat(semEfetivacao(snapshot(id)).get("valor")).isEqualTo(antes.get("valor"));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-704 @spec:AC-711 Confirmação com versão anterior é idempotente e pode ser desfeita por correção")
+    void confirmaVersionadoEDesfaz() throws Exception {
+        UUID id = inserirPendente("DESPESA");
+        confirmar(id, "pagar", "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 200);
+        var confirmado = snapshot(id);
+        confirmar(id, "pagar", "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 200);
+        assertThat(snapshot(id)).isEqualTo(confirmado);
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":" + versao(id) + ",\"motivo\":\"Data incorreta\",\"situacao\":\"PENDENTE\",\"dataEfetivacao\":null,\"dataVencimento\":null}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.situacao").value("PENDENTE"))
+                .andExpect(jsonPath("$.dataEfetivacao").isEmpty()).andExpect(jsonPath("$.dataVencimento").isEmpty());
+        var corrigido = snapshot(id);
+        confirmar(id, "pagar", "{\"versao\":0,\"dataEfetivacao\":\"2025-01-11\"}", 409);
+        assertThat(snapshot(id)).isEqualTo(corrigido);
+    }
+
+    @Test
+    @DisplayName("@spec:AC-711 PATCH inválido e versão antiga não alteram dados ou histórico")
+    void correcoesInvalidasNaoAlteram() throws Exception {
+        UUID id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        for (String campos : new String[]{"\"valor\":0", "\"descricao\":null", "\"categoria\":\"VENDA_LEITE\"",
+                "\"tipo\":\"RECEITA\"", "\"autor\":\"falso\"", "\"motivo\":\" \"",
+                "\"tipoDeCusto\":\"PASTO\",\"referenciaId\":\"" + UUID.randomUUID() + "\""}) {
+            mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"versao\":0,\"motivo\":\"Ajuste\"," + campos + "}"))
+                    .andExpect(status().isBadRequest());
+            assertThat(snapshot(id)).isEqualTo(antes);
+        }
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":10,\"motivo\":\"Ajuste\",\"valor\":20}"))
+                .andExpect(status().isConflict());
+        assertThat(snapshot(id)).isEqualTo(antes);
+    }
+
+    @Test
+    @DisplayName("@spec:AC-711 Novos endpoints exigem JWT e UUID existente")
+    void protegeAlteracoesEHistorico() throws Exception {
+        UUID id = UUID.randomUUID();
+        mvc.perform(patch(URL + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"versao\":0,\"motivo\":\"Ajuste\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(delete(URL + "/{id}", id).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"versao\":0,\"motivo\":\"Ajuste\"}")).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL + "/{id}/historico", id)).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token)).andExpect(status().isNotFound());
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"versao\":0,\"motivo\":\"Ajuste\",\"valor\":20}")).andExpect(status().isNotFound());
+        mvc.perform(delete(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"versao\":0,\"motivo\":\"Ajuste\"}")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    @DisplayName("@spec:AC-702 @spec:AC-704 @spec:AC-711 Chave e versões são obrigatórias nos novos contratos")
+    void exigeChaveEVersao() throws Exception {
+        String semChave = cadastroFinanceiro(UUID.randomUUID(), "Energia", "100")
+                .replaceAll("\"chaveOperacao\":\"[^\"]+\",", "");
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(semChave))
+                .andExpect(status().isBadRequest());
+        assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class)).isZero();
+        UUID id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        confirmar(id, "pagar", "{\"dataEfetivacao\":\"2025-01-11\"}", 400);
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motivo\":\"Ajuste\",\"valor\":20}")).andExpect(status().isBadRequest());
+        mvc.perform(delete(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"motivo\":\"Ajuste\"}")).andExpect(status().isBadRequest());
+        assertThat(snapshot(id)).isEqualTo(antes);
+    }
+
+    protected String cadastroFinanceiro(UUID chave, String descricao, String valor) {
+        return "{\"chaveOperacao\":\"" + chave + "\",\"tipo\":\"DESPESA\",\"descricao\":\"" + descricao
+                + "\",\"valor\":" + valor + ",\"categoria\":\"ENERGIA\",\"dataReferencia\":\"2025-01-10\",\"situacao\":\"PENDENTE\",\"tipoDeCusto\":\"GERAL\"}";
+    }
+
+    protected UUID idDaChave(UUID chave) { return jdbc.queryForObject("select id from transacao_financeira where chave_operacao=?", UUID.class, chave); }
+    protected long versao(UUID id) { return jdbc.queryForObject("select versao from transacao_financeira where id=?", Long.class, id); }
+
+    @Test
+    @DisplayName("@spec:AC-713 @spec:AC-714 Excluir animal preserva despesa de compra e audita motivo e autor")
+    void excluirAnimalPreservaFinanceiro() throws Exception {
+        var compra = context.getBean(com.br.usecase.manejo.RegistrarCompraAnimalUseCase.class);
+        UUID animal = compra.executar(new com.br.usecase.dto.RegistrarCompraAnimalCommand(
+                "FIN25-" + UUID.randomUUID(), LocalDate.of(2020, 1, 1), com.br.core.domain.enums.Sexo.FEMEA,
+                com.br.core.domain.enums.Categoria.VACA, null, LocalDate.of(2025, 1, 10), new java.math.BigDecimal("100")));
+        entityManager.flush();
+        UUID id = jdbc.queryForObject("select id from transacao_financeira where centro_custo_id=?", UUID.class, animal);
+        var antes = snapshot(id);
+        mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].autor").value("INTERNO:SISTEMA"));
+        mvc.perform(delete("/api/v1/animais/{id}", animal).header("Authorization", "Bearer " + token))
+                .andExpect(status().isNoContent());
+        entityManager.flush(); entityManager.clear();
+        assertThat(jdbc.queryForObject("select count(*) from animal where id=?", Long.class, animal)).isZero();
+        var depois = snapshot(id);
+        assertThat(depois.get("excluido_em")).isNotNull();
+        assertThat(depois.get("valor")).isEqualTo(antes.get("valor"));
+        assertThat(depois.get("centro_custo_id")).isEqualTo(animal);
+        assertThat(depois.get("origem_id")).isEqualTo(animal);
+        assertThat(depois.get("origem_tipo")).isEqualTo("COMPRA_ANIMAL");
+        mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[1].autor").value("USUARIO:dono"))
+                .andExpect(jsonPath("$[1].motivo").value("Exclusão do animal " + animal));
+        assertThat(context.getBean(com.br.core.domain.repository.DespesaRepository.class).existePorAnimalId(animal)).isFalse();
+    }
+
+    @Test
+    @DisplayName("@spec:AC-715 Receita manual não altera animal nem lote; venda não cria receita automática")
+    void vendaPermaneceSeparada() throws Exception {
+        var compra = context.getBean(com.br.usecase.manejo.RegistrarCompraAnimalUseCase.class);
+        UUID lote = UUID.randomUUID();
+        jdbc.update("insert into lote (id,nome,fase_lote,data_formacao) values (?,?,'RECRIA','2020-01-01')", lote, "LOT25-" + lote);
+        UUID animal = compra.executar(new com.br.usecase.dto.RegistrarCompraAnimalCommand(
+                "VEN25-" + UUID.randomUUID(), LocalDate.of(2020, 1, 1), com.br.core.domain.enums.Sexo.FEMEA,
+                com.br.core.domain.enums.Categoria.VACA, lote, null, null));
+        entityManager.flush();
+        var antes = jdbc.queryForMap("select * from animal where id=?", animal);
+        var loteAntes = jdbc.queryForMap("select * from lote where id=?", lote);
+        String receita = cadastroFinanceiro(UUID.randomUUID(), "Venda manual", "100")
+                .replace("\"DESPESA\"", "\"RECEITA\"").replace("\"ENERGIA\"", "\"VENDA_ANIMAIS\"");
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON).content(receita))
+                .andExpect(status().isCreated());
+        assertThat(jdbc.queryForMap("select * from animal where id=?", animal)).isEqualTo(antes);
+        assertThat(jdbc.queryForMap("select * from lote where id=?", lote)).isEqualTo(loteAntes);
+        context.getBean(com.br.usecase.manejo.RegistrarVendaAnimalUseCase.class).executar(
+                new com.br.usecase.dto.RegistrarVendaCommand(animal, LocalDate.of(2025, 1, 10),
+                        com.br.core.domain.enums.ModalidadeVenda.POR_CABECA, 300.0, null, new java.math.BigDecimal("100")));
+        entityManager.flush();
+        assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class)).isEqualTo(1);
+        assertThat(jdbc.queryForObject("select status from animal where id=?", String.class, animal)).isEqualTo("VENDIDO");
+        assertThat(jdbc.queryForObject("select lote_atual_id from animal where id=?", UUID.class, animal)).isNull();
+        assertThat(jdbc.queryForMap("select * from lote where id=?", lote)).isEqualTo(loteAntes);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = TipoDeCusto.class, names = {"ANIMAL", "LOTE", "PASTO"})
+    @DisplayName("@spec:AC-711 Correção valida e persiste centro existente sem alterar tipo, identidade ou chave")
+    void corrigeCentroExistente(TipoDeCusto centro) throws Exception {
+        UUID referencia = UUID.randomUUID();
+        switch (centro) {
+            case ANIMAL -> jdbc.update("""
+                    insert into animal (id,brinco_rgd,data_nascimento,sexo,categoria_atual,status,origem)
+                    values (?,?,'2020-01-01','FEMEA','VACA','ATIVO','COMPRA')
+                    """, referencia, "CENT25-" + referencia);
+            case LOTE -> jdbc.update("insert into lote (id,nome,fase_lote,data_formacao) values (?,?,'RECRIA','2020-01-01')",
+                    referencia, "CENT25-" + referencia);
+            case PASTO -> jdbc.update("insert into pasto (id,nome,area_hectares,capacidade_suporte_ua,status_atual) values (?, ?, 10, 2, 'DESCANSO')",
+                    referencia, "CENT25-" + referencia);
+            default -> throw new AssertionError(centro);
+        }
+        UUID chave = UUID.randomUUID();
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content(cadastroFinanceiro(chave, "Energia", "100"))).andExpect(status().isCreated());
+        UUID id = idDaChave(chave);
+        mvc.perform(patch(URL + "/{id}", id).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"versao\":" + versao(id) + ",\"motivo\":\"Alocar custo\",\"tipoDeCusto\":\"" + centro
+                                + "\",\"referenciaId\":\"" + referencia + "\"}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.tipo").value("DESPESA"))
+                .andExpect(jsonPath("$.chaveOperacao").value(chave.toString()))
+                .andExpect(jsonPath("$.tipoDeCusto").value(centro.name()))
+                .andExpect(jsonPath("$.referenciaId").value(referencia.toString()));
     }
 }

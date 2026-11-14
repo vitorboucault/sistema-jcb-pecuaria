@@ -26,14 +26,29 @@ public class RegistrarLancamentoFinanceiroUseCase {
     }
 
     @Transactional
-    public LancamentoFinanceiro executar(RegistrarLancamentoFinanceiroCommand command) {
-        LancamentoFinanceiro lancamento = LancamentoFinanceiro.builder()
+    public com.br.core.domain.model.ResultadoCadastroFinanceiro executar(RegistrarLancamentoFinanceiroCommand command, java.util.UUID chave) {
+        if (chave == null) throw new IllegalArgumentException("A chave de operação é obrigatória.");
+        var candidato = construir(command);
+        var existente = lancamentoRepository.buscarPorChaveOperacao(chave);
+        if (existente.isPresent()) {
+            existente.get().exigirMesmoCadastro(candidato);
+            return new com.br.core.domain.model.ResultadoCadastroFinanceiro(existente.get(), false);
+        }
+        validarCentro(candidato);
+        return lancamentoRepository.cadastrarIdempotente(candidato, chave);
+    }
+
+    private LancamentoFinanceiro construir(RegistrarLancamentoFinanceiroCommand command) {
+        return LancamentoFinanceiro.builder()
                 .tipo(command.tipo()).descricao(command.descricao()).valor(command.valor())
                 .categoria(command.categoria()).dataReferencia(command.dataReferencia())
                 .dataVencimento(command.dataVencimento()).situacao(command.situacao())
                 .dataEfetivacao(command.dataEfetivacao()).tipoDeCusto(command.tipoDeCusto())
                 .referenciaId(command.referenciaId()).build();
 
+    }
+
+    public void validarCentro(LancamentoFinanceiro lancamento) {
         switch (lancamento.getTipoDeCusto()) {
             case GERAL -> { }
             case ANIMAL -> animalRepository.buscarPorId(lancamento.getReferenciaId())
@@ -43,7 +58,5 @@ public class RegistrarLancamentoFinanceiroUseCase {
             case PASTO -> pastoRepository.buscarPorId(lancamento.getReferenciaId())
                     .orElseThrow(() -> new IllegalArgumentException("Pasto não encontrado para o centro de custo."));
         }
-        lancamentoRepository.salvar(lancamento);
-        return lancamento;
     }
 }
