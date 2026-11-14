@@ -610,4 +610,111 @@ public class FinanceiroHttpTest {
                 .andExpect(jsonPath("$.tipoDeCusto").value(centro.name()))
                 .andExpect(jsonPath("$.referenciaId").value(referencia.toString()));
     }
+
+    @Test
+    @DisplayName("@spec:AC-717 @spec:AC-718 @spec:AC-719 Lista receitas e despesas ativas com paginação estável e sem escrita")
+    void listaLancamentosAtivos() throws Exception {
+        var ids = prepararListagem();
+        var antes = ids.stream().map(this::snapshot).toList();
+        var primeira = mvc.perform(get(URL).header("Authorization", "Bearer " + token)
+                        .param("pagina", "0").param("tamanho", "2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.conteudo.length()").value(2))
+                .andExpect(jsonPath("$.conteudo[0].id").value(ids.get(0).toString()))
+                .andExpect(jsonPath("$.conteudo[1].id").value(ids.get(1).toString()))
+                .andExpect(jsonPath("$.conteudo[0].descricao").value("Energia da fazenda"))
+                .andExpect(jsonPath("$.conteudo[0].valor").value(125.50))
+                .andExpect(jsonPath("$.conteudo[0].categoria").value("ENERGIA"))
+                .andExpect(jsonPath("$.conteudo[0].tipo").value("DESPESA"))
+                .andExpect(jsonPath("$.conteudo[0].situacao").value("PENDENTE"))
+                .andExpect(jsonPath("$.conteudo[0].dataReferencia").value("2025-03-01"))
+                .andExpect(jsonPath("$.conteudo[1].tipo").value("RECEITA"))
+                .andExpect(jsonPath("$.conteudo[1].categoria").value("VENDA_LEITE"))
+                .andExpect(jsonPath("$.conteudo[1].situacao").value("EFETIVADO"))
+                .andExpect(jsonPath("$.conteudo[1].dataEfetivacao").value("2025-03-01"))
+                .andExpect(jsonPath("$.conteudo[0].excluidoEm").doesNotExist())
+                .andExpect(jsonPath("$.numeroPagina").value(0)).andExpect(jsonPath("$.tamanhoPagina").value(2))
+                .andExpect(jsonPath("$.totalElementos").value(4)).andExpect(jsonPath("$.totalPaginas").value(2))
+                .andReturn().getResponse().getContentAsString();
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("pagina", "1").param("tamanho", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo.length()").value(2))
+                .andExpect(jsonPath("$.conteudo[0].id").value(ids.get(2).toString()))
+                .andExpect(jsonPath("$.conteudo[1].id").value(ids.get(3).toString()))
+                .andExpect(jsonPath("$.numeroPagina").value(1)).andExpect(jsonPath("$.totalElementos").value(4));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("pagina", "0").param("tamanho", "2"))
+                .andExpect(content().json(primeira));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("pagina", "99").param("tamanho", "2"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo").isEmpty())
+                .andExpect(jsonPath("$.totalElementos").value(4)).andExpect(jsonPath("$.totalPaginas").value(2));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tamanhoPagina").value(20))
+                .andExpect(jsonPath("$.conteudo.length()").value(4));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("tamanho", "100"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tamanhoPagina").value(100));
+        assertThat(ids.stream().map(this::snapshot).toList()).isEqualTo(antes);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DESPESA,PENDENTE,0", "DESPESA,EFETIVADO,3", "RECEITA,PENDENTE,2", "RECEITA,EFETIVADO,1"})
+    @DisplayName("@spec:AC-718 @spec:AC-719 Filtra tipo e situação no banco, com contagem somente de ativos")
+    void filtraListagem(String tipo, String situacao, int indice) throws Exception {
+        var ids = prepararListagem();
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("tipo", tipo).param("situacao", situacao))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo.length()").value(1))
+                .andExpect(jsonPath("$.conteudo[0].id").value(ids.get(indice).toString()))
+                .andExpect(jsonPath("$.totalElementos").value(1)).andExpect(jsonPath("$.totalPaginas").value(1));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("tipo", tipo).param("tamanho", "1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo.length()").value(1))
+                .andExpect(jsonPath("$.totalElementos").value(2)).andExpect(jsonPath("$.totalPaginas").value(2));
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param("situacao", situacao))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo.length()").value(2))
+                .andExpect(jsonPath("$.totalElementos").value(2));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-717 Listagem vazia preserva o contrato Pagina sem criar lançamentos")
+    void listaVazia() throws Exception {
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.conteudo").isEmpty())
+                .andExpect(jsonPath("$.numeroPagina").value(0)).andExpect(jsonPath("$.tamanhoPagina").value(20))
+                .andExpect(jsonPath("$.totalElementos").value(0)).andExpect(jsonPath("$.totalPaginas").value(0));
+        assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class)).isZero();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"pagina,-1", "pagina,abc", "pagina,2147483648", "tamanho,0", "tamanho,-1", "tamanho,101",
+            "tamanho,abc", "tipo,OUTRO", "situacao,PAGO"})
+    @DisplayName("@spec:AC-718 Listagem rejeita parâmetros inválidos com 400 sem expor detalhes internos")
+    void rejeitaParametrosListagem(String nome, String valor) throws Exception {
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token).param(nome, valor))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-721 Listagem protegida rejeita ausência de JWT e tokens inválidos ou expirados")
+    void protegeListagem() throws Exception {
+        mvc.perform(get(URL)).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL).header("Authorization", "Bearer inválido")).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL).header("Authorization", "Bearer " + token(Instant.now().minusSeconds(60))))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private java.util.List<UUID> prepararListagem() {
+        var ids = java.util.stream.IntStream.rangeClosed(1, 5)
+                .mapToObj(n -> UUID.fromString("10000000-0000-0000-0000-00000000000" + n)).toList();
+        for (int i = 0; i < ids.size(); i++) {
+            String tipo = i == 1 || i == 2 ? "RECEITA" : "DESPESA";
+            String situacao = i == 1 || i == 3 ? "EFETIVADO" : "PENDENTE";
+            LocalDate data = LocalDate.of(2025, i < 2 || i == 4 ? 3 : i == 2 ? 2 : 1, 1);
+            jdbc.update("""
+                    insert into transacao_financeira
+                    (id,tipo,data_transacao,valor,categoria,tipo_centro_custo,descricao,situacao,data_efetivacao)
+                    values (?,?,?,125.50,?,'GERAL',?,?,?)
+                    """, ids.get(i), tipo, data, tipo.equals("RECEITA") ? "VENDA_LEITE" : "ENERGIA",
+                    tipo.equals("RECEITA") ? "Venda de leite" : "Energia da fazenda", situacao,
+                    situacao.equals("EFETIVADO") ? data : null);
+        }
+        jdbc.update("update transacao_financeira set excluido_em=current_timestamp where id=?", ids.get(4));
+        return ids;
+    }
 }

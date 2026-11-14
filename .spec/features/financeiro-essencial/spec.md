@@ -5,7 +5,7 @@
 
 ## Objetivo e escopo
 
-Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento. Correção/exclusão, recorrência e demais entregas permanecem planejadas. O status SDD permanece rascunho porque os critérios funcionais integrais ainda não têm implementação e prova completa.
+Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento; FIN-002.5 entrega correção/exclusão, auditoria e idempotência. FIN-005.1 implementa a primeira interface de listagem. Recorrência, resumo e demais operações pela interface permanecem planejados. O status SDD permanece rascunho porque os critérios funcionais integrais ainda não têm implementação e prova completa.
 
 O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situações operacionais, vencimentos opcionais, histórico e correções. Não cria exercícios separados nem um saldo bancário.
 
@@ -16,7 +16,7 @@ O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situ
 - `DespesaController` expõe GET paginado; o método de criação não possui `@PostMapping`. DELETE `/{id}/estornar` retorna 501. Não documentar essas operações como disponíveis.
 - Somatório, paginação e consultas da porta Despesa filtram DESPESA. Consultas por lote e animal também filtram o tipo do centro, evitando misturar receitas ou centros de tipos distintos.
 - Compra operacional com valor gera uma despesa COMPRA_ANIMAL/ANIMAL na mesma transação; sem valor não gera. Os testes de `RegistrarCompraAnimalUseCaseTest` preservam esse contrato. Aquisição histórica (V10, cadastro inicial) não gera despesa.
-- `ExcluirAnimalUseCase` pode remover despesas iniciais COMPRA_ANIMAL por `DespesaRepository.excluirPorId`, hoje exclusão física. A evolução deve preservar o fluxo pecuário permitido e registrar a exclusão financeira logicamente, com motivo da operação e autor, na mesma transação. O centro polimórfico histórico pode apontar para animal depois excluído; sua validade é exigida no cadastro ou alteração do vínculo, sem apagar a auditoria histórica.
+- `ExcluirAnimalUseCase` remove logicamente despesas iniciais COMPRA_ANIMAL por `DespesaRepository.excluirPorId`, preservando o fluxo pecuário e registrando motivo e autor na mesma transação desde FIN-002.5. O centro polimórfico histórico pode apontar para animal depois excluído; sua validade é exigida no cadastro ou alteração do vínculo, sem apagar a auditoria histórica.
 - Venda atual é individual, registrada em `venda_animal` (V5), marca animal VENDIDO e limpa seu lote; não cria receita financeira. `VendaController` recebe um animal e o usecase retorna o ID do animal, apesar do nome local vendaId. Não alterar esse contrato nesta entrega.
 - Custo por arroba e desembolso por cabeça/mês usam despesas por ocorrência; margem bruta/hectare usa vendas pecuárias e essas despesas. São indicadores produtivos, diferentes do novo resultado financeiro por efetivação.
 
@@ -121,6 +121,41 @@ Como produtor, quero iniciar o financeiro com dados completos e preservar as ope
 - **Dado** venda individual atual e receita manual de venda de animais
 - **Quando** registrar cada operação
 - **Então** a venda continuará sem receita automática, a receita manual não alterará animais nem lotes, e indicadores de venda não somarão novamente essa receita manual.
+
+### US-706 — Visualizar lançamentos financeiros (FIN-005.1)
+Como produtor, quero acessar o Financeiro, filtrar receitas e despesas e navegar pelos lançamentos reais sem alterar os registros.
+
+Esta entrega antecipa somente a estrutura e listagem da FIN-005; não depende de recorrências ou resumos ainda não entregues. Mapeamento da solicitação: AC-01→AC-716, AC-02→AC-717, AC-03→AC-718, AC-04→AC-719, AC-05→AC-720, AC-06→AC-721.
+
+#### AC-716 — Acesso autenticado ao Financeiro
+- **Dado** um usuário autenticado
+- **Quando** acessar /financeiro diretamente ou selecionar Financeiro no menu
+- **Então** verá a página Financeiro no layout atual, utilizável em desktop e mobile.
+
+#### AC-717 — Dados financeiros reais
+- **Dado** receitas e despesas cadastradas no banco
+- **Quando** carregar a página
+- **Então** verá descrição, valor em reais, tipo, categoria, data civil de referência e situação Pendente/Pago/Recebido conforme o tipo; banco vazio terá mensagem própria sem dados simulados.
+
+#### AC-718 — Filtros e paginação no servidor
+- **Dado** lançamentos em datas diferentes e outros com mesma referência
+- **Quando** filtrar tipo e situação ou mudar página
+- **Então** consultará uma única página no servidor, combinará filtros, ordenará por referência decrescente e UUID crescente sem duplicação entre páginas; mudar filtro reinicia na página zero e respostas antigas não substituem a consulta atual. Página negativa e tamanho fora de 1–100 são rejeitados com 400.
+
+#### AC-719 — Exclusão respeitada na leitura
+- **Dado** lançamentos ativos e excluídos logicamente
+- **Quando** listar com ou sem filtros
+- **Então** somente ativos aparecerão no conteúdo, contagem e total de páginas, sem modificar os registros.
+
+#### AC-720 — Carregamento e falhas recuperáveis
+- **Dado** consulta em andamento ou falha de comunicação
+- **Quando** abrir, filtrar ou atualizar a página
+- **Então** exibirá carregamento ou mensagem de erro acessível com tentativa de recarregamento; não apresentará lista vazia nem dados anteriores como resposta atual durante falha/carga. Resposta válida vazia exibirá mensagem de ausência de lançamentos.
+
+#### AC-721 — Proteção da rota e listagem
+- **Dado** ausência de sessão ou JWT inválido/expirado
+- **Quando** acessar a página ou GET da coleção
+- **Então** a rota usará a proteção existente e a API rejeitará com 401; o serviço reutilizará o Axios compartilhado com JWT sem desativar segurança.
 
 ## Regras de negócio e datas
 
@@ -332,3 +367,11 @@ Versões são valores opacos retornados pelo servidor. Confirmação repetida co
 Cada evento JSONB registra acao, autor, instante, motivo, antes, depois, versao, origemTipo/origemId e excluidoEm. Conteúdo original do CADASTRO é normalizado (descrição e valor monetário) e preservado para comparar reenvios após correções. Reenvio após exclusão retorna o mesmo lançamento excluído, sem ressuscitá-lo. Chaves diferentes permitem conteúdos iguais. UNIQUE e transação serializam a disputa da mesma chave no PostgreSQL.
 
 V13 evolui a tabela existente sem criar histórico retroativo. Datas/autores desconhecidos continuam ausentes. Auditoria é financeira e transacional, com instantes UTC em microssegundos. Consultas/somatórios operacionais ignoram excluídos; exclusão de animal preserva a linha financeira e registra seu motivo. Não há novas tabelas nem alterações nas migrations V1–V12.
+
+## Contrato incremental FIN-005.1 — Estrutura e listagem
+
+GET `/api/v1/financeiro/lancamentos?pagina=0&tamanho=20&tipo=RECEITA&situacao=PENDENTE` retorna 200 com `Pagina<LancamentoFinanceiroResponse>`. Página começa em zero, tamanho padrão 20 e limites 1–100. Tipo e situação são opcionais e combinados por AND; valores desconhecidos/números inválidos retornam 400 no padrão global. Página além do total retorna conteúdo vazio com contagens reais; banco vazio retorna totalElementos e totalPaginas zero. Ordenação fixa `data_transacao DESC, id ASC`; excluídos não participam do conteúdo nem da contagem. Filtro e paginação são executados pelo PostgreSQL, sem escrita, geração de recorrências ou leitura integral no navegador.
+
+A rota protegida `/financeiro` aparece no menu. A página mantém uma única página de dados, substitui-a nas navegações, reinicia na página zero ao alterar filtros e cancela/descarta respostas anteriores. Data ISO é exibida sem conversão de fuso; categoria recebe rótulo em português e EFETIVADO vira Pago para despesa ou Recebido para receita. Há carregamento, vazio, erro e tentativa de recarregamento. Layout comum adapta a navegação a telas pequenas. Não há formulário, ações financeiras, indicadores, resumo ou histórico visual. FIN-005.2 entregará cadastro pela interface.
+
+Esta entrega não implementa o contrato final de período (ano/mes/baseData), categoria/centro, resumo, pendências ou recorrências. Os parâmetros disponíveis estão limitados aos quatro documentados acima. AC-710 e demais critérios amplos das próximas entregas continuam pendentes.

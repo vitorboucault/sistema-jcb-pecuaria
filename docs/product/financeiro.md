@@ -2,7 +2,7 @@
 
 ## Situação atual e proposta
 
-O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. Recorrências, resumo de caixa e frontend permanecem nas próximas entregas.
+O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. FIN-005.1 acrescenta a página Financeiro com listagem, filtros por tipo/situação e paginação. Recorrências, resumo de caixa e operações pela interface permanecem nas próximas entregas.
 
 A [especificação](../../.spec/features/financeiro-essencial/spec.md) concentra critérios verificáveis, DER, contratos e estratégia de evolução. As [tarefas](../../.spec/features/financeiro-essencial/tasks.md) definem as entregas seguintes.
 
@@ -72,3 +72,11 @@ Versões são valores opacos retornados pelo servidor. Confirmação repetida co
 Cada evento JSONB registra acao, autor, instante, motivo, antes, depois, versao, origemTipo/origemId e excluidoEm. Conteúdo original do CADASTRO é normalizado (descrição e valor monetário) e preservado para comparar reenvios após correções. Reenvio após exclusão retorna o mesmo lançamento excluído, sem ressuscitá-lo. Chaves diferentes permitem conteúdos iguais. UNIQUE e transação serializam a disputa da mesma chave no PostgreSQL.
 
 V13 evolui a tabela existente sem criar histórico retroativo. Datas/autores desconhecidos continuam ausentes. Auditoria é financeira e transacional, com instantes UTC em microssegundos. Consultas/somatórios operacionais ignoram excluídos; exclusão de animal preserva a linha financeira e registra seu motivo. Não há novas tabelas nem alterações nas migrations V1–V12.
+
+## Listagem disponível na FIN-005.1
+
+A página protegida `/financeiro` fica no menu principal, com adaptação para desktop e mobile. Apresenta receitas e despesas reais com descrição, valor em reais, tipo, categoria, referência e situação. PENDENTE aparece como Pendente; EFETIVADO como Pago ou Recebido conforme o tipo. É possível combinar filtros de tipo e situação, navegar com Anterior/Próxima e atualizar os dados. Carregamento, ausência de lançamentos e falha de comunicação são informados; a falha permite tentar novamente.
+
+GET `/api/v1/financeiro/lancamentos` aceita pagina (padrão 0), tamanho (padrão 20, de 1 a 100), tipo e situacao opcionais. Responde com o contrato Pagina e os DTOs de lançamento existentes. Filtra e pagina no banco, exclui removidos logicamente das linhas e contagens, ordena referência decrescente e UUID crescente. Exige JWT. Consultas não criam nem alteram lançamentos. A tela mantém somente a página consultada e ignora respostas de consultas anteriores.
+
+Cadastro, confirmação, correção, exclusão e histórico pela interface, assim como recorrências e resumos, não fazem parte desta entrega. FIN-005.2 é a próxima etapa de cadastro pela interface. O backend anterior continua disponível para suas operações já documentadas.

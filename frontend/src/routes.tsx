@@ -5,6 +5,7 @@ import { LoginPage } from './features/auth/pages/LoginPage';
 import { DashboardExecutivoPage } from './features/dashboard/pages/DashboardExecutivoPage';
 import { RebanhoPage } from './features/rebanho/pages/RebanhoPage';
 import { MainLayout } from './shared/components/MainLayout';
+import { FinanceiroPage } from './features/financeiro/pages/FinanceiroPage';
 
 const ProtectedRoute = ({ children }: { children: JSX.Element }) => {
     const { isAuthenticated, isLoading } = useAuth();
@@ -32,6 +33,7 @@ export const AppRoutes = () => {
                 <Route index element={<Navigate to="/dashboard" replace />} />
                 <Route path="dashboard" element={<DashboardExecutivoPage />} />
                 <Route path="rebanho" element={<RebanhoPage />} />
+                <Route path="financeiro" element={<FinanceiroPage />} />
                 <Route path="pesagens" element={<div>Controle de Balança e GMD</div>} />
                 <Route path="nutricao" element={<div>Controle de Cocho e Conversão Alimentar</div>} />
                 <Route path="pastos" element={<div>Lotação e Piquetes</div>} />

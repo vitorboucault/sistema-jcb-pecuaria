@@ -15,6 +15,11 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.RequestParam;
+import com.br.core.domain.enums.TipoLancamentoFinanceiro;
+import com.br.core.domain.enums.SituacaoFinanceira;
+import com.br.core.domain.model.Pagina;
+import com.br.usecase.financeiro.ListarLancamentosFinanceirosUseCase;
 
 import com.br.application.dto.CorrigirLancamentoFinanceiroRequest;
 import com.br.application.dto.ExcluirLancamentoFinanceiroRequest;
@@ -38,18 +43,32 @@ public class FinanceiroController {
     private final CorrigirLancamentoFinanceiroUseCase corrigir;
     private final ExcluirLancamentoFinanceiroUseCase excluir;
     private final ConsultarHistoricoFinanceiroUseCase historico;
+    private final ListarLancamentosFinanceirosUseCase listar;
 
     public FinanceiroController(RegistrarLancamentoFinanceiroUseCase registrar,
                                 ConsultarLancamentoFinanceiroUseCase consultar,
                                 ConfirmarPagamentoUseCase confirmarPagamento,
                                 ConfirmarRecebimentoUseCase confirmarRecebimento,
                                 CorrigirLancamentoFinanceiroUseCase corrigir, ExcluirLancamentoFinanceiroUseCase excluir,
-                                ConsultarHistoricoFinanceiroUseCase historico) {
+                                ConsultarHistoricoFinanceiroUseCase historico, ListarLancamentosFinanceirosUseCase listar) {
         this.registrar = registrar;
         this.consultar = consultar;
         this.confirmarPagamento = confirmarPagamento;
         this.confirmarRecebimento = confirmarRecebimento;
         this.corrigir = corrigir; this.excluir = excluir; this.historico = historico;
+        this.listar = listar;
+    }
+
+    @GetMapping
+    public ResponseEntity<Pagina<LancamentoFinanceiroResponse>> listar(
+            @RequestParam(defaultValue = "0") int pagina,
+            @RequestParam(defaultValue = "20") int tamanho,
+            @RequestParam(required = false) TipoLancamentoFinanceiro tipo,
+            @RequestParam(required = false) SituacaoFinanceira situacao) {
+        var resultado = listar.executar(pagina, tamanho, tipo, situacao);
+        return ResponseEntity.ok(new Pagina<>(resultado.conteudo().stream()
+                .map(LancamentoFinanceiroResponse::from).toList(), resultado.numeroPagina(),
+                resultado.tamanhoPagina(), resultado.totalElementos(), resultado.totalPaginas()));
     }
 
     @PostMapping

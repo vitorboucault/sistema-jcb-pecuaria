@@ -13,6 +13,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
+import com.br.core.domain.enums.TipoLancamentoFinanceiro;
+import com.br.core.domain.enums.SituacaoFinanceira;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 
 @Service
 public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroRepository {
@@ -24,6 +28,17 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
     public LancamentoFinanceiroRepositoryImpl(SpringDataDespesaRepository repository, LancamentoFinanceiroMapper mapper,
                                               AuditoriaFinanceira auditoria, JdbcTemplate jdbc) {
         this.repository = repository; this.mapper = mapper; this.auditoria = auditoria; this.jdbc = jdbc;
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho,
+            TipoLancamentoFinanceiro tipo, SituacaoFinanceira situacao) {
+        var ordenacao = Sort.by(Sort.Order.desc("dataTransacao"), Sort.Order.asc("id"));
+        var resultado = repository.listarLancamentosAtivos(tipo == null ? null : tipo.name(),
+                situacao == null ? null : situacao.name(), PageRequest.of(pagina, tamanho, ordenacao));
+        return new Pagina<>(resultado.getContent().stream().map(mapper::toDomain).toList(),
+                resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(), resultado.getTotalPages());
     }
 
     @Override

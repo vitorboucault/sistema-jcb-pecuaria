@@ -21,6 +21,15 @@ import java.util.UUID;
 public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity, UUID> {
     Optional<DespesaEntity> findByChaveOperacao(UUID chaveOperacao);
 
+    @Query("""
+            SELECT d FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND (:tipo IS NULL OR d.tipo = :tipo)
+              AND (:situacao IS NULL OR d.situacao = :situacao)
+            """)
+    Page<DespesaEntity> listarLancamentosAtivos(@Param("tipo") String tipo,
+            @Param("situacao") String situacao, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")
     Optional<DespesaEntity> buscarPorIdParaAtualizacao(@Param("id") UUID id);
