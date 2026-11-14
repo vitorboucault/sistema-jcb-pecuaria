@@ -34,6 +34,7 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
     const [erros, setErros] = useState<Record<string, string>>({});
     const [erroEnvio, setErroEnvio] = useState<string | null>(null);
     const [enviando, setEnviando] = useState(false);
+    const [conflito, setConflito] = useState(false);
     const [incerto, setIncerto] = useState(false);
     const chave = useRef<string | null>(null);
     const operacao = useRef<RegistrarLancamentoFinanceiroInput | null>(null);
@@ -53,13 +54,19 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
     }, [isOpen]);
 
     const limpar = () => {
-        setForm(inicial()); setCentro(null); setErros({}); setErroEnvio(null); setIncerto(false);
+        setForm(inicial()); setCentro(null); setErros({}); setErroEnvio(null); setIncerto(false); setConflito(false);
         chave.current = null; operacao.current = null;
     };
     const fechar = () => {
         if (envioEmAndamento.current) return;
-        if (!incerto) limpar();
+        if (!incerto && !conflito) limpar();
         onClose();
+    };
+    const descartarConflito = () => {
+        if (!conflito || envioEmAndamento.current) return;
+        if (window.confirm('Um lançamento anterior pode já existir. Iniciar outro cadastro pode gerar duplicidade. Deseja descartar esta tentativa e iniciar um novo lançamento?')) {
+            limpar();
+        }
     };
     const teclado = (e: KeyboardEvent<HTMLDivElement>) => {
         if (e.key === 'Escape') { e.preventDefault(); fechar(); }
@@ -75,7 +82,7 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
 
     const salvar = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault();
-        if (envioEmAndamento.current) return;
+        if (envioEmAndamento.current || conflito) return;
         let dados = operacao.current;
         if (!incerto) {
             const invalidos: Record<string, string> = {};
@@ -114,7 +121,8 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
                 setErroEnvio('Dados inválidos. Revise os campos informados e tente novamente.');
             } else if (status === 409) {
                 setIncerto(false);
-                setErroEnvio('Conflito no cadastro: esta chave de operação já foi utilizada com outros dados. Revise a operação.');
+                setConflito(true);
+                setErroEnvio('Não foi possível confirmar a operação devido a um conflito. Um lançamento anterior pode já existir. Para iniciar outra operação, descarte explicitamente esta tentativa.');
             } else {
                 setIncerto(true);
                 setErroEnvio('Não foi possível confirmar o resultado do cadastro. Tente novamente com a mesma operação; os dados e a chave serão preservados.');
@@ -137,7 +145,7 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
                 </div>}
                 {erroEnvio && <p role="alert" className="mb-4 rounded-lg border border-red-800 bg-red-950/30 p-3 text-sm text-red-300">{erroEnvio}</p>}
                 {incerto && <p className="mb-4 text-sm text-amber-300">Envio ainda não confirmado. Reenvie os mesmos dados para evitar duplicação. Fechar e reabrir este modal mantém a operação enquanto você permanece nesta página.</p>}
-                <fieldset disabled={enviando || incerto} className="grid min-w-0 gap-4 sm:grid-cols-2">
+                <fieldset disabled={enviando || incerto || conflito} className="grid min-w-0 gap-4 sm:grid-cols-2">
                     <legend className="sr-only">Dados do lançamento</legend>
                     <label className="text-sm text-stone-300" htmlFor="cadastro-tipo">Tipo
                         <select id="cadastro-tipo" className={campo} value={form.tipo} onChange={(e) => {
@@ -183,10 +191,11 @@ export const LancamentoModalForm = ({ isOpen, onClose, onCadastrado }: Props) =>
                     {form.tipoDeCusto !== 'GERAL' && <CentroFinanceiroSelect key={form.tipoDeCusto} tipo={form.tipoDeCusto} selecionado={centro} onSelecionar={setCentro} invalido={!!erros.referenciaId} />}
                 </fieldset>
                 <div className="mt-6 flex flex-col-reverse gap-3 border-t border-stone-800 pt-5 sm:flex-row sm:justify-end">
-                    <button type="button" className={botao} onClick={fechar} disabled={enviando}>{incerto ? 'Fechar e retomar depois' : 'Cancelar'}</button>
-                    <button type="submit" className={`${botao} bg-amber-600 font-bold text-stone-950 hover:bg-amber-500`} disabled={enviando}>
+                    <button type="button" className={botao} onClick={fechar} disabled={enviando}>{incerto || conflito ? 'Fechar e retomar depois' : 'Cancelar'}</button>
+                    {conflito && <button type="button" className={`${botao} text-amber-300`} onClick={descartarConflito}>Descartar tentativa e iniciar novo lançamento</button>}
+                    {!conflito && <button type="submit" className={`${botao} bg-amber-600 font-bold text-stone-950 hover:bg-amber-500`} disabled={enviando}>
                         {enviando ? 'Enviando...' : incerto ? 'Tentar novamente a mesma operação' : 'Salvar lançamento'}
-                    </button>
+                    </button>}
                 </div>
             </form>
         </div>

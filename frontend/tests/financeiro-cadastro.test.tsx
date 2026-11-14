@@ -174,7 +174,7 @@ describe('cadastro financeiro pela interface e transporte Axios', () => {
         await user.click(modal().getByRole('button', { name: 'Salvar lançamento' })); await screen.findByText('Lançamento cadastrado com sucesso.');
         expect(posts[0].referenciaId).toBeNull();
     });
-    it.each([400, 409])('@spec:AC-728 diferencia HTTP %i e mantém dados e chave para nova tentativa', async (status) => {
+    it.each([400])('@spec:AC-728 diferencia HTTP %i e mantém dados e chave para nova tentativa', async (status) => {
         falhaPost = status;
         const user = await abrir(); await preencher(user);
         await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
@@ -183,6 +183,56 @@ describe('cadastro financeiro pela interface e transporte Axios', () => {
         expect(screen.queryByText('Lançamento cadastrado com sucesso.')).toBeNull();
         falhaPost = null; await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
         await screen.findByText('Lançamento cadastrado com sucesso.'); expect(posts[0].chaveOperacao).toBe(posts[1].chaveOperacao);
+    });
+
+    it.each(['botao', 'escape', 'icone'])('@spec:AC-727 @spec:AC-728 preserva conflito ao fechar por %s e bloqueia novo envio', async (modo) => {
+        falhaPost = 409;
+        const gerar = vi.spyOn(crypto, 'randomUUID');
+        const user = await abrir(); await preencher(user);
+        await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
+        await modal().findByText(/Não foi possível confirmar a operação devido a um conflito/);
+        expect(gerar).toHaveBeenCalledTimes(1);
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).matches(':disabled')).toBe(true);
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Conta financeira');
+        expect(modal().queryByRole('button', { name: 'Salvar lançamento' })).toBeNull();
+        const form = screen.getByRole('dialog').querySelector('form');
+        if (!form) throw new Error('Form ausente');
+        fireEvent.submit(form);
+        expect(posts).toHaveLength(1);
+        if (modo === 'escape') await user.keyboard('{Escape}');
+        else await user.click(modal().getByRole('button', { name: modo === 'icone' ? 'Fechar cadastro' : 'Fechar e retomar depois' }));
+        await user.click(screen.getByRole('button', { name: 'Novo lançamento' }));
+        expect(modal().getByRole('alert').textContent).toContain('conflito');
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Conta financeira');
+        expect(modal().getByRole('button', { name: 'Descartar tentativa e iniciar novo lançamento' })).toBeDefined();
+        expect(gerar).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText('Lançamento cadastrado com sucesso.')).toBeNull();
+    });
+    it('@spec:AC-727 @spec:AC-728 descarte exige confirmação e só gera nova chave no envio válido', async () => {
+        falhaPost = 409;
+        const gerar = vi.spyOn(crypto, 'randomUUID');
+        const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        const user = await abrir(); await preencher(user);
+        await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
+        await modal().findByText(/Não foi possível confirmar a operação devido a um conflito/);
+        const chaveOriginal = posts[0].chaveOperacao;
+        await user.click(modal().getByRole('button', { name: 'Descartar tentativa e iniciar novo lançamento' }));
+        expect(confirmar).toHaveBeenCalledWith(expect.stringContaining('pode gerar duplicidade'));
+        expect(modal().getByRole('alert').textContent).toContain('conflito');
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Conta financeira');
+        expect(gerar).toHaveBeenCalledTimes(1); expect(posts).toHaveLength(1);
+        confirmar.mockReturnValue(true);
+        await user.click(modal().getByRole('button', { name: 'Descartar tentativa e iniciar novo lançamento' }));
+        expect(screen.getByRole('dialog')).toBeDefined(); expect(modal().queryByRole('alert')).toBeNull();
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('');
+        expect((modal().getByLabelText('Centro de custo') as HTMLSelectElement).value).toBe('GERAL');
+        expect(gerar).toHaveBeenCalledTimes(1); expect(posts).toHaveLength(1);
+        await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
+        expect(gerar).toHaveBeenCalledTimes(1); expect(posts).toHaveLength(1);
+        falhaPost = null; await preencher(user);
+        await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
+        await screen.findByText('Lançamento cadastrado com sucesso.');
+        expect(posts[1].chaveOperacao).not.toBe(chaveOriginal);
     });
     it.each(['rede', 'perdeu-resposta', 503] as const)('@spec:AC-727 @spec:AC-728 recupera resposta incerta %s sem alterar operação ou duplicar', async (falha) => {
         falhaPost = falha;

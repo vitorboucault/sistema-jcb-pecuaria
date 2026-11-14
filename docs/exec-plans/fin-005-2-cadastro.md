@@ -25,7 +25,7 @@ Todos os centros já têm GET paginado: /api/v1/animais (brincoRgd), /lotes e /p
 
 Em 2026-11-14: reutilizar o Axios compartilhado, DTO financeiro e Pagina existentes, sem dependências novas. A seleção de centro carrega uma página por vez com navegação, rótulos humanos e cancelamento de respostas antigas. GERAL é padrão e não consulta centros. Trocar tipo limpa categoria; trocar centro limpa referência; PENDENTE limpa data efetiva. Validações de formulário espelham contrato para feedback, sem nova regra financeira. O servidor continua autoridade.
 
-A chave UUID nasce no primeiro envio válido. Após erro 400/409 os dados ficam editáveis e a chave acompanha o mesmo formulário; cancelamento explícito descarta o cadastro rejeitado. Após falha de rede/5xx, conservar snapshot completo, chave e dados na instância do formulário; bloquear edição e reenviar exatamente o snapshot. Fechar nesse estado apenas oculta; reabrir retoma, sem criar nova operação. Não persistir dados financeiros no navegador: retenção é em memória durante a permanência na página, sem promessa de recuperação após reload/saída. Envios em andamento não podem ser fechados/cancelados e têm bloqueio síncrono via ref, além do botão desabilitado.
+A chave UUID nasce no primeiro envio válido. Após erro 400 os dados ficam editáveis e a chave acompanha o mesmo formulário. Após 409, o conflito mantém campos/chave/snapshot com edição e envio bloqueados. Fechar apenas oculta; descartar exige confirmação do risco de duplicidade, limpa sem enviar/gerar chave e mantém o modal aberto. A próxima chave nasce no primeiro envio válido. Após falha de rede/5xx, conservar snapshot completo, chave e dados na instância do formulário; bloquear edição e reenviar exatamente o snapshot. Fechar nesse estado apenas oculta; reabrir retoma, sem criar nova operação. Não persistir dados financeiros no navegador: retenção é em memória durante a permanência na página, sem promessa de recuperação após reload/saída. Envios em andamento não podem ser fechados/cancelados e têm bloqueio síncrono via ref, além do botão desabilitado.
 
 Sucesso exige HTTP 201/200 e UUID de resposta. Recarregar lista é operação separada: falha de listagem não desfaz nem transforma cadastro confirmado em falha. Manter filtros/página; avisar quando puderem ocultar o resultado. Receita é somente um POST financeiro; não chamar rotas de venda/animal.
 
@@ -77,3 +77,9 @@ Evidências detalhadas por critério e contagens em .spec/features/financeiro-es
     frontend/tests/financeiro-service.test.ts
 
 Atualização final 2026-11-14: registrar comportamento efetivo, limite de retenção em memória, todos os testes, conferência visual e pendências formais separadas, sem ampliar escopo.
+
+## Correção pontual HTTP 409
+
+Análise do commit f0c19e8 confirmou que o estado anterior permitia editar/repetir com a chave conflitante e descartava silenciosamente ao fechar. Corrigidos estado de conflito, guarda de submissão e recuperação explícita com window.confirm no padrão existente. Regressões cobrem botão/Escape/ícone, cancelamento e confirmação de descarte, ausência de geração automática e nova chave somente no envio válido. Não há mudança de API, backend, persistência ou autenticação.
+
+Validação da correção: check-frontend e check-backend passaram isoladamente; check-all passou (código 0), incluindo check-postgres, com 436 testes backend, 27 node:test + 86 Vitest (113 frontend), lint/build e 122 PostgreSQL, zero falhas/erros/skips. git diff --check aprovado. Auditoria SDD: código 1, mesmas 200 pendências e 94 avisos globais, sem mudança de gate/provas. Logs temporários /tmp/fin52-409-{front,back,all,audit}.log.
