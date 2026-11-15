@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Wallet, Plus } from 'lucide-react';
+import { ConfirmacaoFinanceiraModal } from '../components/ConfirmacaoFinanceiraModal';
 import { categorias } from '../cadastroFinanceiro';
 import { LancamentoModalForm } from '../components/LancamentoModalForm';
 import { financeiroService } from '../api/financeiroService';
@@ -18,6 +19,9 @@ interface Resultado {
 }
 
 export const FinanceiroPage = () => {
+    const [recuperado, setRecuperado] = useState<LancamentoFinanceiro | null>(null);
+    const [confirmando, setConfirmando] = useState<LancamentoFinanceiro | null>(null);
+    const [confirmado, setConfirmado] = useState<LancamentoFinanceiro | null>(null);
     const [modalAberto, setModalAberto] = useState(false);
     const [cadastrado, setCadastrado] = useState<LancamentoFinanceiro | null>(null);
     const [consulta, setConsulta] = useState<Consulta>({ pagina: 0, tamanho: 20, tentativa: 0 });
@@ -68,13 +72,24 @@ export const FinanceiroPage = () => {
                 </div>
             </div>
 
+            {recuperado && <div role="status" className="rounded border border-emerald-800 p-4">
+                Cadastro localizado pela chave. Confira o lançamento associado:
+                <p>{recuperado.descricao} · {moeda.format(recuperado.valor)} · {recuperado.tipo} · {recuperado.situacao}{recuperado.excluidoEm ? ' · Excluído' : ''}</p>
+                <p>Nenhum novo cadastro foi enviado nesta recuperação.</p>
+            </div>}
+            {confirmando && <ConfirmacaoFinanceiraModal key={confirmando.id} lancamento={confirmando} onClose={() => setConfirmando(null)} onConfirmado={(l) => {
+                setConfirmando(null); setConfirmado(l); setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
+            }} />}
+            {confirmado && <div role="status" className="rounded border border-emerald-800 p-4 text-emerald-300">{confirmado.tipo === 'DESPESA' ? 'Pagamento confirmado.' : 'Recebimento confirmado.'}
+                {consulta.situacao === 'PENDENTE' && <p>O lançamento deixa de aparecer no filtro de pendentes.</p>}
+            </div>}
             {cadastrado && <div role="status" className="rounded-xl border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-300">
                 {cadastrado.excluidoEm ? 'A API identificou esta operação como já cadastrada e excluída. Nenhum novo lançamento foi criado.' : 'Lançamento cadastrado com sucesso.'}
                 <p className="mt-1">A exibição segue os filtros e a página selecionados.</p>
                 {((consulta.tipo && consulta.tipo !== cadastrado.tipo) || (consulta.situacao && consulta.situacao !== cadastrado.situacao) || consulta.pagina > 0) &&
                     <p className="mt-1">Os filtros atuais ou a página selecionada podem ocultar o lançamento cadastrado.</p>}
             </div>}
-            <LancamentoModalForm isOpen={modalAberto} onClose={() => setModalAberto(false)} onCadastrado={(lancamento) => {
+            <LancamentoModalForm onRecuperado={(l) => { setRecuperado(l); setModalAberto(false); setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 })); }} onRetomar={() => setModalAberto(true)} isOpen={modalAberto} onClose={() => setModalAberto(false)} onCadastrado={(lancamento) => {
                 setModalAberto(false);
                 setCadastrado(lancamento);
                 setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
@@ -119,7 +134,7 @@ export const FinanceiroPage = () => {
                         <table className="w-full text-left text-sm">
                             <caption className="sr-only">Receitas e despesas, ordenadas pela data de referência mais recente</caption>
                             <thead className="border-b border-stone-800 bg-stone-950/50 text-xs uppercase tracking-wider text-stone-400">
-                                <tr>{['Descrição', 'Tipo', 'Categoria', 'Referência', 'Situação', 'Valor'].map((titulo) =>
+                                <tr>{['Descrição', 'Tipo', 'Categoria', 'Referência', 'Situação', 'Valor', 'Ações'].map((titulo) =>
                                     <th key={titulo} scope="col" className={`whitespace-nowrap px-5 py-4 ${titulo === 'Valor' ? 'text-right' : ''}`}>{titulo}</th>)}</tr>
                             </thead>
                             <tbody className="divide-y divide-stone-800">
@@ -133,6 +148,7 @@ export const FinanceiroPage = () => {
                                         {lancamento.situacao === 'PENDENTE' ? 'Pendente' : lancamento.tipo === 'DESPESA' ? 'Pago' : 'Recebido'}
                                     </span></td>
                                     <td className={`whitespace-nowrap px-5 py-4 text-right font-semibold tabular-nums ${lancamento.tipo === 'RECEITA' ? 'text-emerald-400' : 'text-stone-100'}`}>{moeda.format(lancamento.valor)}</td>
+                                    <td className="px-5 py-4">{lancamento.situacao === 'PENDENTE' && <button className={botao} onClick={() => { setConfirmado(null); setConfirmando(lancamento); }}>{lancamento.tipo === 'DESPESA' ? 'Registrar pagamento' : 'Registrar recebimento'}</button>}</td>
                                 </tr>)}
                             </tbody>
                         </table>

@@ -15,6 +15,10 @@ public class ConsultarLancamentoFinanceiroUseCase {
         this.repository = repository;
     }
 
+    public LancamentoFinanceiro executarPorChave(UUID chave) {
+        return repository.buscarPorChaveOperacao(chave).orElseThrow(LancamentoFinanceiroNaoEncontradoException::new);
+    }
+
     public LancamentoFinanceiro executar(UUID id) {
         return repository.buscarPorId(id).orElseThrow(LancamentoFinanceiroNaoEncontradoException::new);
     }

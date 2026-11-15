@@ -1,0 +1,64 @@
+# Confirmar movimentos e recuperar cadastros incertos
+
+Plano vivo conforme .agents/PLANS.md. Branch feature/financeiro-core, execução sequencial, sem commit/merge.
+
+## Purpose / Big Picture
+
+Confirmar despesas/receitas na lista e identificar após reload um cadastro que pode ter sido gravado, sem duplicar POST ou guardar dados financeiros no navegador.
+
+## Progress
+
+- [x] Ler contratos, commits f0c19e8/cffdbe7 e verificar IDs AC-729–736 disponíveis.
+- [x] Implementar confirmação, consulta por chave e recuperação mínima.
+- [x] Testar regressões, harness e atualizar evidências.
+
+## Decision Log
+
+Confirmações usam snapshot data/versão, com bloqueio síncrono. Conflito obriga GET atualizado e outra confirmação explícita, nunca POST automático. Falha de comunicação mantém snapshot. Cadastros guardam somente chave e estado (pendente/conflito) em sessionStorage antes do POST. Falha de escrita impede envio para não perder a identificação. Após reload, consulta por chave é automática e sem POST; 404 ou rede continua inconclusivo. Retomada manual exige redigitar dados com a mesma chave, pois snapshot não é armazenado. Descarte requer aviso de duplicidade. Conflito 409 permanece bloqueado inclusive após reload. Há apenas uma tentativa pendente por aba; impedir novo cadastro até resolução/descarte. Nenhuma mudança de autorização: mesmo JWT e acesso financeiro global existentes. Consulta por chave pode retornar registro excluído para não sugerir recriação.
+
+## Context and Orientation
+
+FinanceiroPage contém lista e LancamentoModalForm mantém cadastro. financeiroService usa Axios/JWT existente. ConsultarLancamentoFinanceiroUseCase passará a buscar por chave na porta já existente, sem alteração de domínio/persistência. Recuperação e confirmação ficam somente na feature frontend financeira.
+
+## Plan of Work
+
+Adicionar helper mínimo de sessionStorage e recuperação no formulário já montado. Criar modal de confirmação com resumo, data e estados de erro/atualização, ligar às linhas pendentes. Adicionar GET por-chave ao controller/caso de uso atual. Testar Mockito, MockMvc herdado por PostgreSQL e UI/serviço.
+
+## Validation and Acceptance
+
+AC-729–736: ações por tipo/situação, datas, snapshot em reenvio, conflito com atualização explícita, sucesso/lista/filtros, reload com consulta somente, 404 inconclusivo, segurança storage, 409 preservado. Rodar scripts backend/frontend/postgres/all, diff --check e auditoria. Não atribuir provas integrais fictícias a requisitos futuros.
+
+## Idempotence and Recovery
+
+Nenhuma migration; testes em bancos descartáveis. Storage não contém payload, datas, valor, descrição ou JWT. Limpar só quando API confirma ou usuário descarta explicitamente. Nenhum POST de recuperação automático.
+
+## Surprises & Discoveries
+
+A consulta por chave existente inclui excluídos e o cadastro repetido já retorna estado atual; preservar isso na recuperação.
+
+## Outcomes & Retrospective
+
+Implementação funcional validada. check-all aprovado com 437 backend, 124 frontend e 123 PostgreSQL. Dois testes Mockito adicionais foram validados por check-backend final (439); frontend final serial aprovou 124 testes/lint/build. git diff --check aprovado. Auditoria global permanece 208 erros/94 avisos; não fechar feature maior nem atribuir provas fictícias. Evidências e limitações detalhadas em tasks.md.
+
+Observação de teste: atualizar exclusão diretamente por JDBC exige limpar o EntityManager antes da nova consulta na mesma transação; corrigida a fixture, sem alterar persistência. O linter exigiu estado React, em vez de leitura de ref durante render, para sinalizar retomada manual.
+
+## Arquivos da entrega
+
+    .spec/features/financeiro-essencial/spec.md
+    .spec/features/financeiro-essencial/tasks.md
+    application/src/main/java/com/br/application/rest/FinanceiroController.java
+    docs/exec-plans/fin-005-3-confirmacao.md
+    docs/product/financeiro.md
+    frontend/src/features/financeiro/api/financeiroService.ts
+    frontend/src/features/financeiro/components/ConfirmacaoFinanceiraModal.tsx
+    frontend/src/features/financeiro/components/LancamentoModalForm.tsx
+    frontend/src/features/financeiro/pages/FinanceiroPage.tsx
+    frontend/src/features/financeiro/tentativaCadastro.ts
+    frontend/tests/financeiro-cadastro.test.tsx
+    frontend/tests/financeiro-confirmacao.test.tsx
+    frontend/tests/financeiro-ui.test.tsx
+    infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpTest.java
+    usecase/src/main/java/com/br/usecase/financeiro/ConsultarLancamentoFinanceiroUseCase.java
+    usecase/src/test/java/com/br/usecase/financeiro/ConsultarLancamentoFinanceiroUseCaseTest.java
+
+Revisão final: documentar separadamente recuperação por chave, conflito 409, metadados mínimos, resultados reais dos scripts e pendências globais.

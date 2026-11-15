@@ -61,7 +61,7 @@ beforeEach(() => {
             status: 200, statusText: 'OK', headers: {}, config };
     };
 });
-afterEach(() => { cleanup(); api.defaults.adapter = originalAdapter; localStorage.clear(); vi.useRealTimers(); });
+afterEach(() => { cleanup(); api.defaults.adapter = originalAdapter; localStorage.clear(); sessionStorage.clear(); vi.useRealTimers(); });
 const modal = () => within(screen.getByRole('dialog'));
 async function abrir() {
     render(<FinanceiroPage />);

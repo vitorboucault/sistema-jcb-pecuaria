@@ -717,4 +717,24 @@ public class FinanceiroHttpTest {
         jdbc.update("update transacao_financeira set excluido_em=current_timestamp where id=?", ids.get(4));
         return ids;
     }
+
+    @Test
+    @DisplayName("@spec:AC-735 @spec:AC-736 Consulta por chave é autenticada, somente leitura e encontra inclusive excluído")
+    void recuperaPorChave() throws Exception {
+        UUID chave = UUID.randomUUID();
+        mvc.perform(post(URL).header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                .content(cadastroFinanceiro(chave, "Energia", "100"))).andExpect(status().isCreated());
+        UUID id = idDaChave(chave);
+        var antes = snapshot(id);
+        mvc.perform(get(URL + "/por-chave/{chave}", chave).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id.toString()));
+        assertThat(snapshot(id)).isEqualTo(antes);
+        jdbc.update("update transacao_financeira set excluido_em=current_timestamp where id=?", id);
+        entityManager.clear();
+        mvc.perform(get(URL + "/por-chave/{chave}", chave).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.excluidoEm").isNotEmpty());
+        mvc.perform(get(URL + "/por-chave/{chave}", chave)).andExpect(status().isUnauthorized());
+        mvc.perform(get(URL + "/por-chave/{chave}", UUID.randomUUID()).header("Authorization", "Bearer " + token)).andExpect(status().isNotFound());
+        mvc.perform(get(URL + "/por-chave/invalida").header("Authorization", "Bearer " + token)).andExpect(status().isBadRequest());
+    }
 }

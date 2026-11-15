@@ -43,4 +43,26 @@ class ConsultarLancamentoFinanceiroUseCaseTest {
         verify(repository).buscarPorId(id);
         verifyNoMoreInteractions(repository);
     }
+
+    @Test
+    @DisplayName("@spec:AC-735 Consulta por chave não grava nem consulta por UUID")
+    void consultaChave() {
+        var repository = mock(LancamentoFinanceiroRepository.class);
+        var l = LancamentoFinanceiro.builder().tipo(TipoLancamentoFinanceiro.DESPESA).descricao("Energia")
+                .valor(BigDecimal.TEN).categoria(CategoriaDespesa.ENERGIA).dataReferencia(LocalDate.of(2025, 1, 1))
+                .situacao(SituacaoFinanceira.PENDENTE).tipoDeCusto(TipoDeCusto.GERAL).build();
+        UUID chave = UUID.randomUUID();
+        when(repository.buscarPorChaveOperacao(chave)).thenReturn(Optional.of(l));
+        assertThat(new ConsultarLancamentoFinanceiroUseCase(repository).executarPorChave(chave)).isSameAs(l);
+        verify(repository).buscarPorChaveOperacao(chave); verifyNoMoreInteractions(repository);
+    }
+    @Test
+    @DisplayName("@spec:AC-735 Consulta de chave ausente sinaliza 404 sem cadastrar")
+    void chaveAusente() {
+        var repository = mock(LancamentoFinanceiroRepository.class);
+        UUID chave = UUID.randomUUID();
+        assertThatThrownBy(() -> new ConsultarLancamentoFinanceiroUseCase(repository).executarPorChave(chave))
+                .isInstanceOf(LancamentoFinanceiroNaoEncontradoException.class);
+        verify(repository).buscarPorChaveOperacao(chave); verifyNoMoreInteractions(repository);
+    }
 }

@@ -27,7 +27,7 @@ function pagina(conteudo: LancamentoFinanceiro[], numeroPagina = 0, totalElement
     return { conteudo, numeroPagina, tamanhoPagina: 20, totalElementos, totalPaginas: Math.ceil(totalElementos / 20) };
 }
 beforeEach(() => {
-    registros = [...iniciais]; consultas = []; localStorage.clear();
+    registros = [...iniciais]; consultas = []; localStorage.clear(); sessionStorage.clear();
     api.defaults.adapter = async (config) => {
         const params = config.params as ConsultaLancamentos;
         consultas.push(params);
@@ -36,7 +36,7 @@ beforeEach(() => {
             status: 200, statusText: 'OK', headers: {}, config };
     };
 });
-afterEach(() => { cleanup(); api.defaults.adapter = originalAdapter; localStorage.clear(); });
+afterEach(() => { cleanup(); api.defaults.adapter = originalAdapter; localStorage.clear(); sessionStorage.clear(); });
 function linha(descricao: string) {
     const tr = screen.getByText(descricao).closest('tr');
     if (!tr) throw new Error('Linha ausente');

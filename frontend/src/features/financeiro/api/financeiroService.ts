@@ -4,6 +4,18 @@ import type { LancamentoFinanceiro, RegistrarLancamentoFinanceiroInput, TipoCent
 import type { Pagina } from '../../rebanho/types';
 
 export const financeiroService = {
+    async consultar(id: string): Promise<LancamentoFinanceiro> {
+        return (await api.get<LancamentoFinanceiro>(`v1/financeiro/lancamentos/${id}`, { timeout: 15000 })).data;
+    },
+    async consultarPorChave(chave: string): Promise<LancamentoFinanceiro> {
+        return (await api.get<LancamentoFinanceiro>(`v1/financeiro/lancamentos/por-chave/${chave}`, { timeout: 15000 })).data;
+    },
+    async confirmar(lancamento: LancamentoFinanceiro, dados: { dataEfetivacao: string; versao: number }): Promise<LancamentoFinanceiro> {
+        const acao = lancamento.tipo === 'DESPESA' ? 'pagar' : 'receber';
+        const resposta = await api.post<LancamentoFinanceiro>(`v1/financeiro/lancamentos/${lancamento.id}/${acao}`, dados, { timeout: 15000 });
+        if (resposta.status !== 200 || !resposta.data?.id) throw new Error('Confirmação não recebida.');
+        return resposta.data;
+    },
     async cadastrar(dados: RegistrarLancamentoFinanceiroInput): Promise<LancamentoFinanceiro> {
         const resposta = await api.post<LancamentoFinanceiro>('v1/financeiro/lancamentos', dados, { timeout: 15000 });
         if (![200, 201].includes(resposta.status) || !resposta.data?.id) {

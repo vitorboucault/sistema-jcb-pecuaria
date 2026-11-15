@@ -195,6 +195,49 @@ Como produtor autenticado, quero cadastrar receitas e despesas no Financeiro e r
 - **Quando** retornar à listagem ou tentar novamente
 - **Então** sucesso fechará/limpará formulário e recarregará mantendo filtros/página, avisando sobre ocultação; falha conservará dados, diferenciará erro e nunca anunciará sucesso sem confirmação, inclusive se a recarga falhar depois da gravação.
 
+### US-708 — Confirmar movimentos e recuperar cadastros (FIN-005.3)
+Como produtor, quero confirmar movimentos integrais e identificar cadastros após reload sem duplicação.
+
+#### AC-729 — Pagamento de despesa
+- **Dado** despesa pendente
+- **Quando** registrar pagamento
+- **Então** abrirá confirmação integral e enviará somente dataEfetivacao e versao.
+
+#### AC-730 — Recebimento de receita
+- **Dado** receita pendente
+- **Quando** registrar recebimento
+- **Então** abrirá a confirmação apropriada; efetivados não terão ações.
+
+#### AC-731 — Data e versão válidas
+- **Dado** data inválida/futura ou versão desatualizada
+- **Quando** confirmar
+- **Então** rejeitará sem atualizar automaticamente a versão ou alterar valores/categoria/centro.
+
+#### AC-732 — Situação na listagem
+- **Dado** confirmação bem sucedida
+- **Quando** retornar à lista
+- **Então** exibirá sucesso e Pago/Recebido, manterá filtros/página e avisará sobre saída de pendentes.
+
+#### AC-733 — Reenvio seguro
+- **Dado** rede/timeout ou confirmação repetida
+- **Quando** reenviar
+- **Então** usará snapshot da mesma data/versão e bloqueará envios simultâneos.
+
+#### AC-734 — Atualização após conflito
+- **Dado** HTTP 409
+- **Quando** atualizar dados
+- **Então** consultará versão atual e exigirá outro clique explícito, sem POST automático.
+
+#### AC-735 — Cadastro incerto após reload
+- **Dado** identificação pendente na sessão
+- **Quando** reabrir Financeiro
+- **Então** consultará por chave sem POST; 404/rede continuam inconclusivos, com consulta repetida, retomada manual na mesma chave ou descarte confirmado.
+
+#### AC-736 — Segurança da recuperação
+- **Dado** cadastro pendente ou conflito 409
+- **Quando** recuperar
+- **Então** armazenará somente chave/estado, sem dados financeiros/JWT, preservando bloqueio/descarte explícito de conflito e autorização JWT.
+
 ## Regras de negócio e datas
 
 Tipo financeiro: RECEITA ou DESPESA. Situação operacional: PENDENTE ou EFETIVADO. Data de referência identifica a ocorrência/competência e mantém o nome físico `data_transacao`; `data_efetivacao` identifica dinheiro movimentado. Vencimento é opcional e pode preceder ou suceder a referência, sem presumir pagamento. Efetivação exige data conhecida, não futura; antecipações são permitidas. Datas de referência futuras são permitidas para planejamento.
@@ -427,3 +470,17 @@ Erro 400 permite revisar campos; 409 preserva a tentativa em conflito com ediç�
 Após confirmação, o modal fecha/limpa, mostra sucesso e recarrega somente a página atual mantendo filtros. Se tipo/situação/página puderem ocultar o registro, informa essa possibilidade. Falha da recarga não muda um cadastro já confirmado para falha de gravação; a consulta oferece nova tentativa sem outro POST. Abrir nova operação limpa o aviso de sucesso anterior. Reenvio cujo registro já está excluído é informado como operação existente excluída, sem ressuscitar ou anunciar novo lançamento.
 
 Receita manual chama somente o financeiro e não vende animais ou altera Rebanho. Não foram alterados backend, migrations, banco, autenticação ou outras features. Confirmação posterior pela interface fica para FIN-005.3; correção/exclusão, histórico visual, recorrências, parcelas e resumos continuam fora desta etapa.
+
+## FIN-005.3 — Confirmação e recuperação de cadastro
+
+A listagem oferece Registrar pagamento para DESPESA/PENDENTE e Registrar recebimento para RECEITA/PENDENTE. Efetivados não apresentam essas ações. O modal mostra descrição, tipo, valor integral, situação e referência. Data efetiva começa no dia corrente de America/Bahia, pode ser editada e exige data válida não futura. POST pagar/receber envia apenas dataEfetivacao e versao. Durante envio há bloqueio síncrono de duplicatas; rede/timeout conserva snapshot e impede edição/fechamento até reenvio seguro. 400 permite revisar data; 404 informa indisponibilidade; 409 bloqueia e oferece Atualizar dados (GET por UUID), seguido de revisão e outro clique explícito. Se o GET indicar já efetivado, não permite novo POST. Não há mudança de valor, categoria ou centro nem confirmação parcial.
+
+Sucesso é independente da recarga: mantém mensagem mesmo se a listagem falhar, oferece recarga sem outro POST e conserva filtros/página. Filtro PENDENTE informa que o registro deixa de aparecer após efetivação.
+
+GET autenticado /api/v1/financeiro/lancamentos/por-chave/{chaveOperacao} retorna o DTO existente (200), inclusive exclusão lógica; chave ausente 404, UUID inválido 400. Mesmo acesso JWT financeiro global existente; sem nova regra de autoria, escrita, domínio, persistência ou migration. A consulta reutiliza buscarPorChaveOperacao.
+
+Antes de qualquer POST de cadastro, sessionStorage armazena somente chaveOperacao e estado pendente/conflito. Nenhum payload, descrição, valor, data, vínculo, JWT ou autor é armazenado. Falha de escrita impede POST. Identificação inválida/inacessível bloqueia novo cadastro até descarte explícito. Há uma tentativa não resolvida por aba. Ao remontar, apenas GET por chave é automático: encontrado apresenta dados atuais como cadastro localizado, não como novo POST; ausente/rede não prova falha e mantém identificação. É possível consultar novamente, retomar manualmente redigitando o conteúdo original com a mesma chave ou descartar com confirmação de duplicidade. Fechar retomada manual não descarta silenciosamente a chave. Só resolução pela API ou descarte/cancelamento explícito remove a identificação. A recuperação não gera cadastro automaticamente.
+
+Conflito HTTP 409 do cffdbe7 mantém campos/chave/snapshot bloqueados e descarte confirmado. Estado de conflito também é preservado no registro mínimo da sessão; após reload, não é oferecida retomada editável do conflito. Consultar resultado pode localizar o registro associado e apresentar seus dados sem POST. Cancelar descarte preserva identificação.
+
+Esta seção substitui a antiga limitação de retenção apenas em memória da FIN-005.2. Testes UI usam transporte controlado; prova de persistência e autorização usa regressão real PostgreSQL. Fora do escopo: correção/exclusão/histórico visual, recorrências, indicadores, vendas automáticas, parcelas e conciliação. Próxima FIN-005.4.

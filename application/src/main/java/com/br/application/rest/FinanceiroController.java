@@ -59,6 +59,11 @@ public class FinanceiroController {
         this.listar = listar;
     }
 
+    @GetMapping("/por-chave/{chaveOperacao}")
+    public ResponseEntity<LancamentoFinanceiroResponse> buscarPorChave(@PathVariable UUID chaveOperacao) {
+        return ResponseEntity.ok(LancamentoFinanceiroResponse.from(consultar.executarPorChave(chaveOperacao)));
+    }
+
     @GetMapping
     public ResponseEntity<Pagina<LancamentoFinanceiroResponse>> listar(
             @RequestParam(defaultValue = "0") int pagina,
