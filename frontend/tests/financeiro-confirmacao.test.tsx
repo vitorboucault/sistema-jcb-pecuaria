@@ -120,3 +120,66 @@ it('@spec:AC-732 listagem mostra ações apenas para pendentes e recarrega com f
     await screen.findByText('Pagamento confirmado.'); await screen.findByText('Pago');
     expect(screen.queryByRole('button', { name: 'Registrar pagamento' })).toBeNull(); expect(pedidos.filter(p => p === 'v1/financeiro/lancamentos')).toHaveLength(2);
 });
+it.each(['DESPESA', 'RECEITA'] as const)('@spec:AC-733 permite fechar %s incerto sem descartar os quatro campos', async (tipo) => {
+    const fechar = vi.fn(); api.defaults.adapter = async () => { throw new AxiosError('timeout'); };
+    render(<ConfirmacaoFinanceiraModal lancamento={{ ...base, tipo }} onClose={fechar} onConfirmado={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Data de efetivação'), { target: { value: '2025-01-02' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar' })); await screen.findByText(/Resultado não confirmado/);
+    expect(JSON.parse(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')!)).toEqual({ lancamentoId: base.id, tipoOperacao: tipo === 'DESPESA' ? 'pagar' : 'receber', dataEfetivacao: '2025-01-02', versao: 2 });
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' })); expect(fechar).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }); expect(fechar).toHaveBeenCalledTimes(2);
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).not.toBeNull();
+});
+it.each(['PENDENTE', 'EFETIVADO'] as const)('@spec:AC-733 recupera após reload %s com GET antes de qualquer reenvio', async (situacao) => {
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', JSON.stringify({ lancamentoId: base.id, tipoOperacao: 'pagar', dataEfetivacao: '2025-01-02', versao: 2 }));
+    const pedidos: string[] = []; const corpos: unknown[] = [];
+    api.defaults.adapter = async (config) => {
+        pedidos.push(config.method!);
+        if (config.method === 'post') corpos.push(JSON.parse(config.data as string));
+        const l = { ...base, situacao, dataEfetivacao: situacao === 'EFETIVADO' ? '2025-01-02' : null };
+        return { data: config.url === 'v1/financeiro/lancamentos' ? { conteudo: [l], numeroPagina: 0, tamanhoPagina: 20, totalElementos: 1, totalPaginas: 1 } : l, status: 200, statusText: '', headers: {}, config };
+    };
+    render(<FinanceiroPage />);
+    if (situacao === 'EFETIVADO') {
+        await screen.findByText('Pagamento confirmado.'); expect(corpos).toHaveLength(0);
+        expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBeNull();
+    } else {
+        await screen.findByText(/Tentativa localizada/);
+        await userEvent.click(screen.getByRole('button', { name: 'Retomar confirmação' }));
+        await screen.findByText(/Lançamento ainda pendente/); expect(corpos).toHaveLength(0);
+        await userEvent.click(screen.getByRole('button', { name: 'Reenviar mesma confirmação' }));
+        await waitFor(() => expect(corpos).toHaveLength(1));
+        expect(corpos[0]).toEqual({ dataEfetivacao: '2025-01-02', versao: 2 }); expect(pedidos[0]).toBe('get');
+    }
+});
+it('@spec:AC-734 recuperação com versão diferente exige GET atualizado e outra confirmação explícita', async () => {
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', JSON.stringify({ lancamentoId: base.id, tipoOperacao: 'pagar', dataEfetivacao: '2025-01-02', versao: 1 }));
+    let posts = 0;
+    api.defaults.adapter = async (config) => { if (config.method === 'post') posts++; return { data: base, status: 200, statusText: '', headers: {}, config }; };
+    render(<ConfirmacaoFinanceiraModal lancamento={base} onClose={vi.fn()} onConfirmado={vi.fn()} />);
+    await screen.findByText(/Conflito na confirmação/); expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Atualizar dados' })); await screen.findByText(/Dados atualizados/);
+    expect(posts).toBe(0); await userEvent.click(screen.getByRole('button', { name: 'Confirmar' })); await waitFor(() => expect(posts).toBe(1));
+});
+it('@spec:AC-733 falha de consulta preserva tentativa e descarte exige aviso confirmado', async () => {
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', JSON.stringify({ lancamentoId: base.id, tipoOperacao: 'pagar', dataEfetivacao: '2025-01-02', versao: 2 }));
+    api.defaults.adapter = async () => { throw new AxiosError('404'); };
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    render(<FinanceiroPage />); await screen.findByText(/Não foi possível verificar a confirmação/);
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar confirmação pendente' }));
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).not.toBeNull();
+    confirmar.mockReturnValue(true); await userEvent.click(screen.getByRole('button', { name: 'Descartar confirmação pendente' }));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringContaining('não desfaz pagamentos'));
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBeNull();
+});
+it('@spec:AC-734 efetivação em outra data é conflito, não resolução automática', async () => {
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', JSON.stringify({ lancamentoId: base.id, tipoOperacao: 'pagar', dataEfetivacao: '2025-01-02', versao: 2 }));
+    let posts = 0; const sucesso = vi.fn();
+    api.defaults.adapter = async (config) => { if (config.method === 'post') posts++; return { data: { ...base, situacao: 'EFETIVADO', dataEfetivacao: '2025-01-03' }, status: 200, statusText: '', headers: {}, config }; };
+    render(<ConfirmacaoFinanceiraModal lancamento={base} onClose={vi.fn()} onConfirmado={sucesso} />);
+    await screen.findByText(/Conflito na confirmação/);
+    expect(sucesso).not.toHaveBeenCalled(); expect(posts).toBe(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Atualizar dados' })); await screen.findByText(/já foi efetivado/);
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).not.toBeNull();
+});

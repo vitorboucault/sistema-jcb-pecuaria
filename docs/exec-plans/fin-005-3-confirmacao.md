@@ -62,3 +62,15 @@ Observação de teste: atualizar exclusão diretamente por JDBC exige limpar o E
     usecase/src/test/java/com/br/usecase/financeiro/ConsultarLancamentoFinanceiroUseCaseTest.java
 
 Revisão final: documentar separadamente recuperação por chave, conflito 409, metadados mínimos, resultados reais dos scripts e pendências globais.
+
+## Correção pontual de confirmação incerta — 2026-11-15
+
+Corrigir fechamento e retenção da confirmação com quatro campos mínimos em sessionStorage, GET primeiro, reconhecimento da mesma data sem POST e reenvio manual com snapshot original. Painel na página permite consulta/retomada/descarte confirmado. GET com versão/data incompatível exige atualização, sem alteração automática do payload. Testar regressões existentes e novos cenários em AC-733/734, sem novos IDs. Não houve alteração de backend. Evidências finais serão registradas em tasks.md.
+
+### Evidências da correção pontual — 2026-11-15
+
+Sem novos IDs, histórias ou tarefas. Ajustados ConfirmacaoFinanceiraModal e FinanceiroPage; adicionados confirmacaoPendente (leitura/gravação mínima validada) e RecuperacaoConfirmacao (GET primeiro e retomada/descarte). Testes financeiros existentes estendidos em AC-733/734. Backend, serviços de persistência, migrations e demais funcionalidades intactos.
+
+check-frontend.sh passou isoladamente com 27 node:test e 103 Vitest; após adicionar mais um caso de conflito por data diferente, check-all.sh reexecutou frontend com **27+104 = 131 testes**, lint/build aprovados. O harness saiu **0**, executando check-backend.sh (**439 testes**) e check-postgres.sh (**123 testes reais**), sem falhas/erros/skips. Regressões de cadastro/HTTP 409 preservadas. Logs /tmp/fin53-fix-front2.log e /tmp/fin53-fix-all.log. git diff --check e whitespace dos arquivos novos aprovados. Auditoria SDD saiu 1, mantendo **208 erros e 94 avisos globais**; resultados funcionais separados do fechamento formal da feature maior, sem provas fictícias.
+
+Novos cenários: fechamento por botão/Escape após resposta incerta para receita/despesa; exatamente os quatro campos no sessionStorage; reload com GET sem POST para já efetivado na mesma data; pendente com reenvio manual e payload preservado; versão desatualizada exigindo atualização e outro clique; data efetivada diferente sem falsa resolução; falha de consulta preservando tentativa; descarte com aviso cancelado/confirmado. Nenhum commit/PR/merge.

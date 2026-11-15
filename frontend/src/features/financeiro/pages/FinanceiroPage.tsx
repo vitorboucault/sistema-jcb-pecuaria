@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Wallet, Plus } from 'lucide-react';
+import { RecuperacaoConfirmacao } from '../components/RecuperacaoConfirmacao';
 import { ConfirmacaoFinanceiraModal } from '../components/ConfirmacaoFinanceiraModal';
 import { categorias } from '../cadastroFinanceiro';
 import { LancamentoModalForm } from '../components/LancamentoModalForm';
@@ -20,6 +21,7 @@ interface Resultado {
 
 export const FinanceiroPage = () => {
     const [recuperado, setRecuperado] = useState<LancamentoFinanceiro | null>(null);
+    const [revisaoConfirmacao, setRevisaoConfirmacao] = useState(0);
     const [confirmando, setConfirmando] = useState<LancamentoFinanceiro | null>(null);
     const [confirmado, setConfirmado] = useState<LancamentoFinanceiro | null>(null);
     const [modalAberto, setModalAberto] = useState(false);
@@ -77,7 +79,8 @@ export const FinanceiroPage = () => {
                 <p>{recuperado.descricao} · {moeda.format(recuperado.valor)} · {recuperado.tipo} · {recuperado.situacao}{recuperado.excluidoEm ? ' · Excluído' : ''}</p>
                 <p>Nenhum novo cadastro foi enviado nesta recuperação.</p>
             </div>}
-            {confirmando && <ConfirmacaoFinanceiraModal key={confirmando.id} lancamento={confirmando} onClose={() => setConfirmando(null)} onConfirmado={(l) => {
+            {!confirmando && <RecuperacaoConfirmacao key={revisaoConfirmacao} onRetomar={setConfirmando} onReconhecida={(l) => { setConfirmado(l); setConsulta(atual => ({ ...atual, tentativa: atual.tentativa + 1 })); }} />}
+            {confirmando && <ConfirmacaoFinanceiraModal key={confirmando.id} lancamento={confirmando} onClose={() => { setConfirmando(null); setRevisaoConfirmacao(v => v + 1); }} onConfirmado={(l) => {
                 setConfirmando(null); setConfirmado(l); setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
             }} />}
             {confirmado && <div role="status" className="rounded border border-emerald-800 p-4 text-emerald-300">{confirmado.tipo === 'DESPESA' ? 'Pagamento confirmado.' : 'Recebimento confirmado.'}
