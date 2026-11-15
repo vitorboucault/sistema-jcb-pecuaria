@@ -3,6 +3,7 @@ import { render, screen, within, cleanup, fireEvent, waitFor } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
 import { api } from '../src/shared/api/client';
+import { RecuperacaoConfirmacao } from '../src/features/financeiro/components/RecuperacaoConfirmacao';
 import { ConfirmacaoFinanceiraModal } from '../src/features/financeiro/components/ConfirmacaoFinanceiraModal';
 import { FinanceiroPage } from '../src/features/financeiro/pages/FinanceiroPage';
 import { guardarTentativa } from '../src/features/financeiro/tentativaCadastro';
@@ -182,4 +183,67 @@ it('@spec:AC-734 efetivação em outra data é conflito, não resolução autom�
     await userEvent.click(screen.getByRole('button', { name: 'Atualizar dados' })); await screen.findByText(/já foi efetivado/);
     expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
     expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).not.toBeNull();
+});
+
+it.each(['DESPESA', 'RECEITA'] as const)('@spec:AC-733 @spec:AC-734 painel distingue mesma data, pendência e divergência para %s', async (tipo) => {
+    const tentativa = { lancamentoId: base.id, tipoOperacao: tipo === 'DESPESA' ? 'pagar' : 'receber', dataEfetivacao: '2025-01-02', versao: 2 };
+    const texto = JSON.stringify(tentativa);
+    let atual: LancamentoFinanceiro = { ...base, tipo, situacao: 'PENDENTE' };
+    let posts = 0;
+    api.defaults.adapter = async (config) => {
+        if (config.method === 'post') posts++;
+        return { data: atual, status: 200, statusText: '', headers: {}, config };
+    };
+    const reconhecer = vi.fn(); const retomar = vi.fn();
+    const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const user = userEvent.setup();
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', texto);
+    const view = render(<RecuperacaoConfirmacao onRetomar={retomar} onReconhecida={reconhecer} />);
+    await screen.findByText(/Tentativa localizada/);
+    await user.click(screen.getByRole('button', { name: 'Retomar confirmação' }));
+    expect(retomar).toHaveBeenCalledWith(atual);
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBe(texto);
+    atual = { ...atual, situacao: 'EFETIVADO', dataEfetivacao: '2025-01-03' };
+    await user.click(screen.getByRole('button', { name: 'Consultar confirmação novamente' }));
+    await screen.findByText(/já foi efetivado em outra data: 03\/01\/2025/);
+    expect(screen.queryByRole('button', { name: 'Retomar confirmação' })).toBeNull();
+    expect(reconhecer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Reconhecer situação atual' }));
+    expect(confirmar).toHaveBeenCalledWith(expect.stringContaining('03/01/2025'));
+    expect(reconhecer).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBe(texto);
+    confirmar.mockReturnValue(true);
+    await user.click(screen.getByRole('button', { name: 'Reconhecer situação atual' }));
+    expect(reconhecer).toHaveBeenCalledExactlyOnceWith(atual);
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retomar confirmação' })).toBeNull();
+    view.unmount(); reconhecer.mockClear();
+    sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', texto);
+    atual = { ...atual, dataEfetivacao: tentativa.dataEfetivacao };
+    render(<RecuperacaoConfirmacao onRetomar={retomar} onReconhecida={reconhecer} />);
+    await screen.findByText(/Confirmação reconhecida no backend/);
+    expect(reconhecer).toHaveBeenCalledExactlyOnceWith(atual);
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBeNull();
+    expect(posts).toBe(0);
+});
+it.each(['tipo', 'estado', 'id', 'comunicacao'] as const)('@spec:AC-734 painel bloqueia retomada incompatível por %s sem apagar tentativa', async (cenario) => {
+    const tentativa = { lancamentoId: base.id, tipoOperacao: 'pagar', dataEfetivacao: '2025-01-02', versao: 2 };
+    const texto = JSON.stringify(tentativa); sessionStorage.setItem('@jcb:financeiro:confirmacao-pendente', texto);
+    let posts = 0;
+    api.defaults.adapter = async (config) => {
+        if (config.method === 'post') posts++;
+        if (cenario === 'comunicacao') throw new AxiosError('rede');
+        const atual = { ...base,
+            ...(cenario === 'tipo' ? { tipo: 'RECEITA' } : {}),
+            ...(cenario === 'estado' ? { situacao: 'OUTRO' } : {}),
+            ...(cenario === 'id' ? { id: 'outro-id' } : {}) };
+        return { data: atual, status: 200, statusText: '', headers: {}, config };
+    };
+    const reconhecer = vi.fn(); const retomar = vi.fn();
+    render(<RecuperacaoConfirmacao onRetomar={retomar} onReconhecida={reconhecer} />);
+    await screen.findByText(cenario === 'comunicacao' ? /Não foi possível verificar/ : /incompatível/);
+    expect(screen.queryByRole('button', { name: 'Retomar confirmação' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Reconhecer situação atual' })).toBeNull();
+    expect(reconhecer).not.toHaveBeenCalled(); expect(retomar).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem('@jcb:financeiro:confirmacao-pendente')).toBe(texto); expect(posts).toBe(0);
 });
