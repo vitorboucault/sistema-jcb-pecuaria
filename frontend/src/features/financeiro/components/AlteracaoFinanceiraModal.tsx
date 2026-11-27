@@ -34,6 +34,14 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
         return () => { ativo = false; };
     }, [id, consultaInicial]);
 
+    const iniciarOperacao = () => {
+        trava.current = true;
+        setOcupado(true);
+        setObservado(null);
+        setEventos(null);
+        setMensagem(null);
+    };
+
     const falha = (e: unknown) => {
         const status = isAxiosError(e) ? e.response?.status : undefined;
         if (status === 400) { setFase('pronto'); setMensagem('Dados inválidos. Revise os campos e o motivo.'); }
@@ -51,7 +59,7 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
         if (!razao.trim() || !Object.keys(delta).length) return;
         const patch: CorrecaoFinanceiraInput = { ...delta, versao: base.versao, motivo: razao.trim() };
         intencao.current = { dados, patch }; setInicial(dados); setMotivo(razao.trim());
-        trava.current = true; setOcupado(true); setMensagem(null);
+        iniciarOperacao();
         try { await financeiroService.corrigir(id, patch); onConcluido(); }
         catch (e: unknown) { falha(e); }
         finally { trava.current = false; setOcupado(false); }
@@ -61,14 +69,14 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
         if (!repetir && (!motivo.trim() || !aceito)) { setMensagem('Informe motivo e confirme explicitamente a exclusão.'); return; }
         if (!repetir) exclusao.current = { motivo: motivo.trim(), versao: base.versao };
         if (!exclusao.current) return;
-        trava.current = true; setOcupado(true); setMensagem(null);
+        iniciarOperacao();
         try { await financeiroService.excluir(id, exclusao.current); onConcluido(); }
         catch (e: unknown) { falha(e); }
         finally { trava.current = false; setOcupado(false); }
     };
     const atualizar = async () => {
         if (trava.current) return;
-        trava.current = true; setOcupado(true); setObservado(null); setEventos(null);
+        iniciarOperacao();
         const [estado, historico] = await Promise.allSettled([financeiroService.consultar(id), financeiroService.historico(id)]);
         if (estado.status === 'fulfilled' && estado.value.id === id && !estado.value.excluidoEm) setObservado(estado.value);
         if (historico.status === 'fulfilled') setEventos(historico.value);

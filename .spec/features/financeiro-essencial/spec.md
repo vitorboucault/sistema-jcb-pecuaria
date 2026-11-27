@@ -274,7 +274,7 @@ Como produtor autenticado, quero corrigir equívocos, excluir logicamente e cons
 #### AC-743 — Falhas e recuperação
 - **Dado** PATCH ou DELETE sem resposta confirmada
 - **Quando** recuperar tentativa na página montada
-- **Então** não reenviará automaticamente nem inferirá sucesso por campos coincidentes; permitirá consulta/encerramento explícitos e reenvio manual idempotente apenas de DELETE. Investigação incompleta bloqueia adoção na interface e na lógica, preservando intenção, motivo e versão original; nova consulta invalida resultados anteriores. Histórico vazio retornado com sucesso é válido.
+- **Então** não reenviará automaticamente nem inferirá sucesso por campos coincidentes; permitirá consulta/encerramento explícitos e reenvio manual idempotente apenas de DELETE. Investigação incompleta bloqueia adoção na interface e na lógica, preservando intenção, motivo e versão original; iniciar nova consulta ou enviar PATCH ou DELETE invalida resultados anteriores. Após nova falha, a adoção exige uma investigação completa da tentativa mais recente. Histórico vazio retornado com sucesso é válido.
 
 #### AC-744 — Ausência de regressões
 - **Dado** fluxos existentes FIN-005.1–005.3

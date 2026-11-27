@@ -172,6 +172,134 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         expect(patches).toHaveLength(2); expect(eventos).toHaveLength(2);
         expect(patches[1]).toEqual({ versao: 3, motivo: 'Ajuste', valor: 250 }); expect(registro.descricao).toBe('Descrição corrigida por outra pessoa');
     });
+    const nomeAdocao = 'Usar versão atual para revisão';
+    async function consultarTentativa(user: ReturnType<typeof userEvent.setup>) {
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+    }
+    async function consultarEAdotar(user: ReturnType<typeof userEvent.setup>) {
+        await consultarTentativa(user);
+        await user.click(await modal().findByRole('button', { name: nomeAdocao }));
+    }
+    function verificarInvestigacaoInvalidada() {
+        expect(modal().queryByRole('button', { name: nomeAdocao })).toBeNull();
+        expect(modal().queryByText(/Versão observada/)).toBeNull();
+        expect(modal().queryByText(/Histórico consultado/)).toBeNull();
+    }
+
+    it.each(['completa', 'sem histórico', 'sem lançamento'] as const)(
+        '@spec:AC-742 @spec:AC-743 dois conflitos PATCH exigem segunda investigação %s', async (consulta) => {
+            const user = await abrir();
+            mudar('Valor (R$)', '250');
+            registro = { ...registro, versao: 3 };
+            await salvar(user, 'Primeiro motivo');
+            await modal().findByText(/Os dados podem ter sido alterados/);
+            await consultarEAdotar(user);
+
+            mudar('Valor (R$)', '275');
+            registro = { ...registro, versao: 4, descricao: 'Descrição atualizada' };
+            await salvar(user, 'Segundo motivo');
+            await modal().findByText(/Os dados podem ter sido alterados/);
+            verificarInvestigacaoInvalidada();
+            expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).matches(':disabled')).toBe(true);
+            await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+            const envios = [
+                { versao: 2, valor: 250, motivo: 'Primeiro motivo' },
+                { versao: 3, valor: 275, motivo: 'Segundo motivo' },
+            ];
+            expect(patches).toEqual(envios);
+            expect(eventos).toHaveLength(1);
+
+            falhaHistorico = consulta === 'sem histórico';
+            falhaEstado = consulta === 'sem lançamento';
+            await consultarTentativa(user);
+            if (consulta !== 'completa') {
+                await modal().findByText(/investigação está incompleta/);
+                expect(modal().queryByRole('button', { name: nomeAdocao })).toBeNull();
+                expect(patches).toEqual(envios);
+                expect(eventos).toHaveLength(1);
+                falhaHistorico = false;
+                falhaEstado = false;
+                await consultarTentativa(user);
+            }
+            const adotar = await modal().findByRole('button', { name: nomeAdocao });
+            expect(modal().getByText('Versão observada: 4. Versão da tentativa: 3.')).toBeDefined();
+            await user.click(adotar);
+            expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('275');
+            expect((modal().getByLabelText('Motivo da correção') as HTMLTextAreaElement).value).toBe('Segundo motivo');
+            expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Descrição atualizada');
+            expect(patches).toEqual(envios);
+            expect(eventos).toHaveLength(1);
+            await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+            await screen.findByText(/Correção confirmada/);
+            expect(patches).toEqual([...envios, { versao: 4, valor: 275, motivo: 'Segundo motivo' }]);
+            expect(eventos).toHaveLength(2);
+        },
+    );
+
+    it('@spec:AC-742 @spec:AC-743 conflito PATCH seguido de resposta perdida preserva somente a tentativa mais recente', async () => {
+        const user = await abrir();
+        mudar('Valor (R$)', '250');
+        registro = { ...registro, versao: 3 };
+        await salvar(user);
+        await modal().findByText(/Os dados podem ter sido alterados/);
+        await consultarEAdotar(user);
+
+        mudar('Valor (R$)', '280');
+        falhaPatch = 'perdeu-resposta';
+        await salvar(user, 'Ajuste mais recente');
+        await modal().findByText(/Resultado incerto/);
+        verificarInvestigacaoInvalidada();
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('280');
+        expect((modal().getByLabelText('Motivo da correção') as HTMLTextAreaElement).value).toBe('Ajuste mais recente');
+        expect(screen.queryByText(/Correção confirmada/)).toBeNull();
+        expect(patches).toEqual([
+            { versao: 2, valor: 250, motivo: 'Ajuste' },
+            { versao: 3, valor: 280, motivo: 'Ajuste mais recente' },
+        ]);
+        expect(eventos).toHaveLength(2);
+        expect(eventos[1]).toMatchObject({ acao: 'CORRECAO', versao: 4, motivo: 'Ajuste mais recente' });
+
+        await consultarEAdotar(user);
+        await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+        expect(modal().getByText('Informe ao menos uma alteração efetiva.')).toBeDefined();
+        expect(screen.queryByText(/Correção confirmada/)).toBeNull();
+        expect(patches).toHaveLength(2);
+        expect(eventos).toHaveLength(2);
+    });
+
+    it('@spec:AC-742 @spec:AC-743 DELETE invalida investigações entre conflitos e permite reenvio original idempotente', async () => {
+        const user = await abrir('Excluir');
+        for (const versao of [3, 4]) {
+            registro = { ...registro, versao };
+            await excluir(user);
+            await modal().findByText(/Os dados podem ter sido alterados/);
+            verificarInvestigacaoInvalidada();
+            expect(deletes).toHaveLength(versao - 2);
+            expect(eventos).toHaveLength(1);
+            await consultarEAdotar(user);
+        }
+
+        falhaDelete = 'perdeu-resposta';
+        await excluir(user);
+        await modal().findByText(/Resultado incerto/);
+        verificarInvestigacaoInvalidada();
+        const envios = [2, 3, 4].map(versao => ({ versao, motivo: 'Lançamento incorreto' }));
+        expect(deletes).toEqual(envios);
+        expect(eventos).toHaveLength(2);
+        expect(screen.queryByText(/Exclusão lógica confirmada/)).toBeNull();
+        await consultarTentativa(user);
+        await modal().findByText(/investigação está incompleta/);
+        expect(modal().queryByRole('button', { name: nomeAdocao })).toBeNull();
+        expect(deletes).toEqual(envios);
+        falhaDelete = null;
+        await user.click(modal().getByRole('button', { name: 'Reenviar exclusão original' }));
+        await screen.findByText(/Exclusão lógica confirmada/);
+        expect(deletes).toEqual([...envios, envios[2]]);
+        expect(patches).toHaveLength(0);
+        expect(eventos).toHaveLength(2);
+        expect(eventos.filter(e => e.acao === 'EXCLUSAO')).toHaveLength(1);
+    });
+
     it('@spec:AC-743 PATCH com resposta perdida não é reenviado nem anunciado como sucesso por coincidência', async () => {
         falhaPatch = 'perdeu-resposta';
         const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);

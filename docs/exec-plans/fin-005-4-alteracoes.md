@@ -12,6 +12,9 @@ Produtor autenticado poderá Editar, Excluir e consultar Histórico de cada lan�
 - [x] (2026-11-15) T-709.1–4: ações, modais e histórico real.
 - [x] (2026-11-15) T-709.5: conflitos e respostas incertas sem reenvio automático.
 - [x] (2026-11-15) T-709.6: testes, harness e evidências.
+- [x] (2026-11-27) C01 e C02 concluídas com isolamento por envio e cinco regressões.
+- [x] (2026-11-27) C03 concluída com PostgreSQL e harness completo aprovados.
+- [ ] Revisão final do código para encerramento funcional.
 
 ## Context and Orientation
 
@@ -104,3 +107,26 @@ Execução sequencial real: check-frontend.sh código 0 (27 node:test + 143 Vite
 Logs locais: /tmp/fin54-fix-{frontend,backend,postgres,all,audit}.log e /tmp/fin54-regression-before.log. São artefatos temporários, não provas formais versionadas do motor. Testes novos confirmam bloqueio da adoção quando histórico falha, preservação de intenção/motivo/base, recuperação, histórico vazio, invalidação de consulta anterior (falha de estado ou histórico), compatibilidade e ausência de novo PATCH/evento durante investigação/adoção. Regressões de conflito e DELETE idempotente passaram; a contagem de auditoria é verificada no transporte Axios simulado, sem alegação de teste UI contra PostgreSQL.
 
 Veredito: correção funcional implementada e regressões frontend aprovadas, sem pendência funcional identificada nos testes executados. O encerramento funcional definitivo fica condicionado à validação PostgreSQL com Docker disponível e revisão final do código. T-709 continua em-andamento, com pendências formais SDD preservadas; nenhuma aprovação humana, commit, PR ou merge foi realizado.
+
+## Isolar investigações entre envios consecutivos
+
+A revisão do commit 21a795f mostrou que apenas Atualizar dados limpava o lançamento observado e os eventos consultados. Depois de adotar uma versão, um novo envio malsucedido restaurava a fase de investigação com os resultados antigos. O botão de adoção reaparecia antes de uma consulta nova.
+
+O modal agora limpa os dois resultados ao adquirir a trava de operação para consulta, PATCH ou DELETE, inclusive reenvio manual. A mesma trava serializa as operações. A adoção ainda depende dos dois resultados válidos e da ausência de operação em andamento. O PATCH conserva o delta, a versão e o motivo do envio mais recente. O reenvio do DELETE usa o payload da tentativa incerta.
+
+A execução focada de `frontend/tests/financeiro-alteracoes.test.tsx` contra o código anterior produziu 5 falhas novas e 30 aprovações. Em todos os casos de regressão a ação de adoção ainda estava visível. Após a correção, o harness frontend aprovou os 5 casos e toda a suíte. Os testes verificam os envios explícitos, a versão usada em cada um e os eventos registrados pelo transporte Axios simulado.
+
+### Validação de 2026-11-27
+
+O Docker Desktop estava parado. Após iniciá-lo, `docker info` confirmou o daemon 29.8.0 e `docker ps` respondeu. A suíte PostgreSQL e o harness completo rodaram com `DOCKER_HOST` apontando para o socket do Docker Desktop e `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock` para o Testcontainers.
+
+| Comando | Código | Resultado | Baseline |
+|---|---:|---|---|
+| `./scripts/check-frontend.sh` | 0 | 175 testes (27 Node e 148 Vitest), lint e build aprovados | 170 testes |
+| `./scripts/check-backend.sh` | 0 | 439 testes aprovados | 439 |
+| `./scripts/check-postgres.sh` | 0 | 123 testes aprovados | 123 na última execução aprovada |
+| `./scripts/check-all.sh` | 0 | Backend, frontend e PostgreSQL aprovados novamente | Código 1 na revisão anterior |
+| `git diff --check` | 0 | Diff sem problemas de whitespace | Código 0 |
+| `node .agents/skills/onp-spec-driven/scripts/onp-spec.mjs audit --ci` | 1 | 216 erros e 94 avisos | 216 erros e 94 avisos |
+
+As suítes concluíram sem falhas, erros ou testes ignorados. Os logs locais da execução estão em `/tmp/fin54-final-{before,frontend,backend,postgres,all,audit}.log`. A auditoria aponta ausência de prova formal para AC-742, AC-743 e AC-744. A T-709 permanece em andamento no motor SDD. C01, C02 e C03 foram atendidas e a FIN-005.4 está apta à revisão final para encerramento funcional.
