@@ -13,8 +13,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-import com.br.core.domain.enums.TipoLancamentoFinanceiro;
-import com.br.core.domain.enums.SituacaoFinanceira;
+import com.br.core.domain.enums.BaseDataFinanceira;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 
@@ -32,11 +32,23 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
 
     @Override
     @Transactional(readOnly = true)
-    public Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho,
-            TipoLancamentoFinanceiro tipo, SituacaoFinanceira situacao) {
-        var ordenacao = Sort.by(Sort.Order.desc("dataTransacao"), Sort.Order.asc("id"));
-        var resultado = repository.listarLancamentosAtivos(tipo == null ? null : tipo.name(),
-                situacao == null ? null : situacao.name(), PageRequest.of(pagina, tamanho, ordenacao));
+    public Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho, FiltroLancamentoFinanceiro filtro) {
+        var periodo = filtro.periodo();
+        var porEfetivacao = periodo != null && filtro.baseData() == BaseDataFinanceira.EFETIVACAO;
+        var ordenacao = Sort.by(Sort.Order.desc(porEfetivacao ? "dataEfetivacao" : "dataTransacao"),
+                Sort.Order.asc("id"));
+        var paginacao = PageRequest.of(pagina, tamanho, ordenacao);
+        var tipo = filtro.tipo() == null ? null : filtro.tipo().name();
+        var situacao = filtro.situacao() == null ? null : filtro.situacao().name();
+
+        Page<DespesaEntity> resultado;
+        if (periodo == null) {
+            resultado = repository.listarLancamentosAtivos(tipo, situacao, paginacao);
+        } else if (porEfetivacao) {
+            resultado = repository.listarAtivosPorEfetivacao(periodo.inicio(), periodo.fim(), tipo, situacao, paginacao);
+        } else {
+            resultado = repository.listarAtivosPorReferencia(periodo.inicio(), periodo.fim(), tipo, situacao, paginacao);
+        }
         return new Pagina<>(resultado.getContent().stream().map(mapper::toDomain).toList(),
                 resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(), resultado.getTotalPages());
     }

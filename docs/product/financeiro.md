@@ -26,7 +26,7 @@ Resultado do período = receitas recebidas − despesas pagas. Não é saldo ban
 
 Correções e exclusões exigem motivo e preservam autor, instante e antes/depois. Exclusão é lógica e retira o lançamento dos totais. Reenvios de cadastro, confirmações repetidas e geração concorrente não duplicam operações. Despesas recorrentes excluídas não reaparecem em uma nova geração.
 
-O histórico ficará na própria linha em JSONB, conforme decisão da FIN-001. O calendário de vencimento seguirá America/Bahia. Ao abrir mês ou ano, a interface solicitará a geração e depois consultará os resultados; falha na geração será exibida para evitar apresentar um período incompleto como definitivo.
+O histórico ficará na própria linha em JSONB, conforme decisão da FIN-001. O calendário de vencimento seguirá America/Bahia. A geração mensal pertence à FIN-003, que foi adiada. A consulta por mês ou ano da FIN-004 usa os lançamentos existentes.
 
 O financeiro começa do zero, sem registros antigos. Todos os lançamentos exigem descrição e situação; PENDENTE não tem data efetiva e EFETIVADO exige a data real do pagamento ou recebimento. Não há marcador ou classificação especial de legado financeiro.
 
@@ -144,3 +144,11 @@ Nenhuma alteração de backend, domínio, contratos, migrations ou dependências
 Usar versão atual para revisão exige que a última consulta do lançamento e do histórico tenha sucesso, com identidade/tipo compatíveis e lançamento ativo, sem consulta ou envio em andamento. Histórico vazio válido permite revisão; falha de histórico não permite. Cada nova consulta ou envio de PATCH ou DELETE descarta os resultados anteriores para essa autorização. Se o novo envio falhar, a revisão exige outra consulta completa e usa a intenção e o motivo do envio mais recente. O reenvio manual do DELETE incerto mantém o payload original. A proteção vale tanto para a ação visível quanto para a função de adoção.
 
 Quando apenas uma consulta funciona, a investigação permanece incompleta: campos, motivo, versão original e intenção são preservados. O histórico continua acessível mesmo se o lançamento estiver indisponível. É possível consultar novamente ou encerrar explicitamente a investigação. Recuperar ambas as consultas libera a adoção explícita, reaplicando apenas o delta original e exigindo nova confirmação; nenhum PATCH é enviado por consultar ou adotar. A idempotência do DELETE permanece inalterada.
+
+## FIN-004.1 — Consultar lançamentos por mês ou ano
+
+A listagem autenticada aceita `ano` (1 a 9999) e, opcionalmente, `mes` (1 a 12). A base padrão é `REFERENCIA`, que usa a data de referência e pode listar lançamentos pendentes e efetivados. Para consultar pagamentos e recebimentos ocorridos no período, use `baseData=EFETIVACAO`. A base explícita exige ano. O ano ou mês inclui o primeiro e o último dia, inclusive para períodos futuros. Sem os parâmetros temporais, o frontend continua consultando a listagem global.
+
+Por exemplo, `GET /api/v1/financeiro/lancamentos?ano=2027&mes=1&baseData=EFETIVACAO&tipo=DESPESA` lista despesas pagas em janeiro. Tipo e situação podem ser combinados. Efetivação com situação pendente retorna página vazia. Lançamentos excluídos permanecem acessíveis pelo histórico. A lista ordena pela data selecionada da mais recente à mais antiga, com UUID crescente em caso de empate.
+
+A FIN-003 foi adiada. A FIN-004 consulta os lançamentos existentes e pode avançar independentemente da geração mensal. Categoria e centro de custo serão acrescentados na FIN-004.2.

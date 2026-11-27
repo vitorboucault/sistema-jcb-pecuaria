@@ -35,8 +35,8 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-703 — FIN-004 — Consultas, filtros e resumo financeiro [pendente]
 - Refs: AC-708, AC-709, AC-710, AC-712, AC-713
-- Arquivos: .spec/features/financeiro-essencial/spec.md
-- Notas: Depende de FIN-002 e FIN-003. Implementar consultas por referência/efetivação, pendências globais, vencidos e resumo. Testar mudança de mês/ano, intervalo inclusivo, valores zero, exclusão, paginação e isolamento de receitas nos indicadores. Aplicar calendário America/Bahia confirmado em ASM-700. Mapear arquivos antes de executar.
+- Arquivos: .spec/features/financeiro-essencial/spec.md, application/src/main/java/com/br/application/rest/FinanceiroController.java, core/src/main/java/com/br/core/domain/repository/LancamentoFinanceiroRepository.java, docs/product/financeiro.md, infra/src/main/java/com/br/infra/persistence/adapter/LancamentoFinanceiroRepositoryImpl.java, infra/src/main/java/com/br/infra/persistence/repository/SpringDataDespesaRepository.java, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpTest.java, usecase/src/main/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCase.java, usecase/src/test/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCaseTest.java, core/src/main/java/com/br/core/domain/enums/BaseDataFinanceira.java, core/src/main/java/com/br/core/domain/model/FiltroLancamentoFinanceiro.java, core/src/main/java/com/br/core/domain/model/PeriodoFinanceiro.java, core/src/test/java/com/br/core/domain/model/PeriodoFinanceiroTest.java, docs/exec-plans/fin-004-1-consultas-periodo.md
+- Notas: Depende de FIN-002 e reutiliza a listagem FIN-005.1. FIN-003 foi adiada e a geração mensal deixa de ser pré-requisito da FIN-004. Implementar consultas por referência/efetivação, pendências globais, vencidos e resumo. Testar mudança de mês/ano, intervalo inclusivo, valores zero, exclusão, paginação e isolamento de receitas nos indicadores. Aplicar calendário America/Bahia confirmado em ASM-700 às consultas futuras que dependam da data de hoje.
 
 ## T-704 — FIN-005 — Frontend do Financeiro Essencial [pendente]
 - Refs: AC-700, AC-703, AC-705, AC-708, AC-709, AC-710, AC-711, AC-712, AC-715
@@ -250,3 +250,9 @@ Veredito: correção funcional implementada e regressões frontend aprovadas, se
 O início de PATCH ou DELETE invalida o estado e o histórico consultados. Um novo conflito ou resultado incerto exige outra investigação completa para liberar a adoção. Cinco regressões associadas a AC-742 e AC-743 cobrem conflitos PATCH consecutivos, falha de cada consulta na segunda investigação, intenção mais recente, resposta PATCH perdida após aplicação e reenvio DELETE idempotente após conflitos e resposta perdida. Os cinco casos falharam antes da correção e passaram depois.
 
 Validação de 2026-11-27. Frontend aprovado com 175 testes (+5), lint e build. Backend aprovado com 439 e PostgreSQL com 123 testes, ambos iguais aos últimos baselines aprovados. O harness completo e git diff --check retornaram 0. A auditoria SDD retornou 1 com 216 erros e 94 avisos, iguais ao baseline, e aponta falta de prova formal para AC-742, AC-743 e AC-744. T-709 permanece em andamento. C01–C03 atendidas e entrega disponível para revisão final. Consulte o [plano de execução](../../../docs/exec-plans/fin-005-4-alteracoes.md) para os resultados detalhados.
+
+### T-703 — Incremento FIN-004.1
+
+Consulta anual ou mensal por referência ou efetivação sobre lançamentos existentes. As provas de limite, paginação e filtros atuais representam cobertura parcial de AC-710. A T-703 permanece pendente. Categoria e centro ficam para FIN-004.2. AC-708 e AC-709 seguem para as próximas etapas. Consulte o [plano de execução](../../../docs/exec-plans/fin-004-1-consultas-periodo.md) para os arquivos e as evidências.
+
+Validação incremental aprovada com 481 testes backend, 175 frontend, 143 PostgreSQL e código 0 no harness completo e no diff. A auditoria SDD retornou código 1 com 216 erros e 94 avisos, iguais ao baseline.

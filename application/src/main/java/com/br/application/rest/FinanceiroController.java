@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.br.core.domain.enums.TipoLancamentoFinanceiro;
+import com.br.core.domain.enums.BaseDataFinanceira;
 import com.br.core.domain.enums.SituacaoFinanceira;
 import com.br.core.domain.model.Pagina;
 import com.br.usecase.financeiro.ListarLancamentosFinanceirosUseCase;
@@ -69,11 +70,35 @@ public class FinanceiroController {
             @RequestParam(defaultValue = "0") int pagina,
             @RequestParam(defaultValue = "20") int tamanho,
             @RequestParam(required = false) TipoLancamentoFinanceiro tipo,
-            @RequestParam(required = false) SituacaoFinanceira situacao) {
-        var resultado = listar.executar(pagina, tamanho, tipo, situacao);
+            @RequestParam(required = false) SituacaoFinanceira situacao,
+            @RequestParam(required = false) String ano,
+            @RequestParam(required = false) String mes,
+            @RequestParam(required = false) String baseData) {
+        Integer anoConsulta = inteiroOpcional(ano, "ano");
+        Integer mesConsulta = inteiroOpcional(mes, "mês");
+        BaseDataFinanceira baseConsulta = baseDataOpcional(baseData);
+        var resultado = listar.executar(pagina, tamanho, tipo, situacao, anoConsulta, mesConsulta, baseConsulta);
         return ResponseEntity.ok(new Pagina<>(resultado.conteudo().stream()
                 .map(LancamentoFinanceiroResponse::from).toList(), resultado.numeroPagina(),
                 resultado.tamanhoPagina(), resultado.totalElementos(), resultado.totalPaginas()));
+    }
+
+    private static Integer inteiroOpcional(String valor, String nome) {
+        if (valor == null) return null;
+        try {
+            return Integer.valueOf(valor);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Informe um número inteiro para " + nome + ".");
+        }
+    }
+
+    private static BaseDataFinanceira baseDataOpcional(String valor) {
+        if (valor == null) return null;
+        try {
+            return BaseDataFinanceira.valueOf(valor);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Base temporal inválida. Use REFERENCIA ou EFETIVACAO.");
+        }
     }
 
     @PostMapping

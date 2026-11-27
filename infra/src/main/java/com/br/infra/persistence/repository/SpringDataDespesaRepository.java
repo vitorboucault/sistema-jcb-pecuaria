@@ -30,6 +30,27 @@ public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity
     Page<DespesaEntity> listarLancamentosAtivos(@Param("tipo") String tipo,
             @Param("situacao") String situacao, Pageable pageable);
 
+    @Query("""
+            SELECT d FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND d.dataTransacao BETWEEN :inicio AND :fim
+              AND (:tipo IS NULL OR d.tipo = :tipo)
+              AND (:situacao IS NULL OR d.situacao = :situacao)
+            """)
+    Page<DespesaEntity> listarAtivosPorReferencia(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+            @Param("tipo") String tipo, @Param("situacao") String situacao, Pageable pageable);
+
+    @Query("""
+            SELECT d FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND d.dataEfetivacao BETWEEN :inicio AND :fim
+              AND d.situacao = 'EFETIVADO'
+              AND (:tipo IS NULL OR d.tipo = :tipo)
+              AND (:situacao IS NULL OR d.situacao = :situacao)
+            """)
+    Page<DespesaEntity> listarAtivosPorEfetivacao(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+            @Param("tipo") String tipo, @Param("situacao") String situacao, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")
     Optional<DespesaEntity> buscarPorIdParaAtualizacao(@Param("id") UUID id);

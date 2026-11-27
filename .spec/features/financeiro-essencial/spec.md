@@ -295,7 +295,7 @@ Centros de custo preservam `TipoDeCusto` (GERAL, ANIMAL, LOTE, PASTO) e `centro_
 
 Recorrência contém descrição, valor base, categoria de despesa, centro, mês inicial, mês final opcional e dia de vencimento 1–31. Competências são datas no primeiro dia do mês; vencimento usa o menor entre dia configurado e último dia do mês. Referência do lançamento gerado é a competência. Gerar somente meses solicitados dentro da vigência, sem retroagir antes do início nem gerar todos os exercícios. Encerrar alterando mês final; alteração de modelo só vale para competências ainda não geradas e é auditada. Se precisar de novo valor a partir de competência específica, encerrar o modelo e criar outro; não alterar lançamentos existentes. Sem scheduler e sem receitas recorrentes no MVP.
 
-A consulta HTTP GET não grava. Ao abrir mês/ano, o frontend chama geração explícita idempotente antes de consultar lista/resumo. Falha de geração deve aparecer ao usuário, sem exibir resumo como completo.
+A consulta HTTP GET é somente leitura. A FIN-003 foi adiada e a FIN-004 consulta os lançamentos existentes independentemente de geração mensal. A geração explícita e idempotente permanece planejada para a FIN-003.
 
 ## DER proposto (futuro)
 
@@ -557,3 +557,11 @@ Rede/timeout/5xx preservam intenção somente em memória enquanto a página est
 Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
 
 Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. FIN-005.5 permanece futura e não antecipa recorrências/resumos dependentes de FIN-003/FIN-004.
+
+## FIN-004.1 — Listagem de lançamentos por período
+
+A consulta JWT em `GET /api/v1/financeiro/lancamentos` aceita `ano` de 1 a 9999, `mes` opcional de 1 a 12 e `baseData` com `REFERENCIA` ou `EFETIVACAO`. Informar mês ou base exige ano. Valores temporais vazios ou inválidos retornam 400. Com ano e sem mês, o intervalo abrange o ano inteiro. Com ano e sem base, usa a referência. Sem os três parâmetros, mantém a listagem global.
+
+As consultas incluem os extremos e aceitam períodos futuros. Referência usa a data da transação e pode incluir pendentes. Efetivação usa a data de pagamento ou recebimento e inclui apenas efetivados. A consulta combina tipo e situação, exclui registros apagados logicamente e retorna página vazia para combinações válidas sem correspondência, como efetivação com situação pendente. Ordena pela data da base decrescente e pelo UUID crescente. Paginação e contagem ocorrem no banco. Consultar preserva registros, versões e histórico.
+
+A entrega cobre somente período, limites, tipo, situação e paginação em AC-710. Categoria e centro ficam para FIN-004.2. Os critérios AC-708 e AC-709 e o fechamento formal da T-703 permanecem pendentes.

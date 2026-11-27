@@ -3,15 +3,14 @@ package com.br.core.domain.repository;
 import com.br.core.domain.model.LancamentoFinanceiro;
 import com.br.core.domain.model.ResultadoCadastroFinanceiro;
 import com.br.core.domain.model.Pagina;
-import com.br.core.domain.enums.TipoLancamentoFinanceiro;
-import com.br.core.domain.enums.SituacaoFinanceira;
+import com.br.core.domain.model.FiltroLancamentoFinanceiro;
 
 import java.util.Optional;
 import java.util.UUID;
 
 public interface LancamentoFinanceiroRepository {
-    /** Somente ativos, por referência decrescente e UUID crescente; filtros nulos não restringem. */
-    Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho, TipoLancamentoFinanceiro tipo, SituacaoFinanceira situacao);
+    /** Somente ativos, por data da base decrescente e UUID crescente. Sem período, usa referência. */
+    Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho, FiltroLancamentoFinanceiro filtro);
 
     void salvar(LancamentoFinanceiro lancamento);
 
