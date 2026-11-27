@@ -73,11 +73,14 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
         if (estado.status === 'fulfilled' && estado.value.id === id && !estado.value.excluidoEm) setObservado(estado.value);
         if (historico.status === 'fulfilled') setEventos(historico.value);
         setMensagem('Consulta concluída. Compare o estado e o histórico com a intenção original. Mesmo valores coincidentes não confirmam que esta tentativa foi aplicada. Revise antes de uma nova ação.');
-        if (estado.status === 'rejected' || historico.status === 'rejected') setMensagem('Não foi possível obter todos os dados atuais. A tentativa continua sem confirmação. Você pode consultar novamente ou abrir o histórico.');
+        if (estado.status === 'rejected' || historico.status === 'rejected' || estado.value.id !== id || estado.value.tipo !== base?.tipo || estado.value.excluidoEm) setMensagem('A investigação está incompleta: não foi possível obter todos os dados atuais compatíveis. A tentativa continua sem confirmação. Consulte novamente ou abra o histórico.');
         trava.current = false; setOcupado(false);
     };
+    const podeAdotar = !ocupado && (fase === 'incerto' || fase === 'conflito')
+        && observado !== null && base !== null && eventos !== null
+        && observado.id === id && observado.tipo === base.tipo && !observado.excluidoEm;
     const adotar = () => {
-        if (trava.current || !observado || !base || observado.tipo !== base.tipo) return;
+        if (trava.current || !podeAdotar || !observado) return;
         const delta = intencao.current?.patch;
         const novos = dadosCorrigiveis(observado);
         // Reaplica somente campos intencionais, não o formulário antigo inteiro.
@@ -128,7 +131,7 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
                         <thead><tr><th>Campo</th><th>Base anterior</th><th>Atual no backend</th></tr></thead><tbody>
                             {camposCorrigiveis.filter(c => base[c] !== observado[c]).map(c => <tr key={c}><th className="p-2">{rotulosFinanceiros[c]}</th><td className="p-2">{formatarCampo(c, base[c], base.tipo)}</td><td className="p-2">{formatarCampo(c, observado[c], observado.tipo)}</td></tr>)}
                         </tbody></table></div>
-                    {observado.tipo === base.tipo && <button type="button" className="rounded border border-amber-700 p-2" disabled={ocupado} onClick={adotar}>Usar versão atual para revisão</button>}
+                    {podeAdotar && <button type="button" className="rounded border border-amber-700 p-2" disabled={ocupado} onClick={adotar}>Usar versão atual para revisão</button>}
                 </>}
                 {eventos && <p>Histórico consultado: {eventos.length} evento(s). Abra Consultar histórico para ver os detalhes.</p>}
             </section>}

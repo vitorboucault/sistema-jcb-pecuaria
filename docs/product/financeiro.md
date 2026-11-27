@@ -138,3 +138,9 @@ Rede/timeout/5xx preservam intenção somente em memória enquanto a página est
 Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
 
 Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. FIN-005.5 permanece futura e não antecipa recorrências/resumos dependentes de FIN-003/FIN-004.
+
+### Recuperação de correção com investigação incompleta — FIN-005.4
+
+Usar versão atual para revisão exige que a última consulta do lançamento e do histórico tenha sucesso, com identidade/tipo compatíveis e lançamento ativo, sem consulta ou envio em andamento. Histórico vazio válido permite revisão; falha de histórico não permite. Cada nova consulta descarta os resultados anteriores para essa autorização. A proteção vale tanto para a ação visível quanto para a função de adoção.
+
+Quando apenas uma consulta funciona, a investigação permanece incompleta: campos, motivo, versão original e intenção são preservados. O histórico continua acessível mesmo se o lançamento estiver indisponível. É possível consultar novamente ou encerrar explicitamente a investigação. Recuperar ambas as consultas libera a adoção explícita, reaplicando apenas o delta original e exigindo nova confirmação; nenhum PATCH é enviado por consultar ou adotar. A idempotência do DELETE permanece inalterada.

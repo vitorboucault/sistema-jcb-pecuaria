@@ -84,3 +84,23 @@ Sem alterações em backend, persistência, migrations, autenticação ou outras
     frontend/tests/financeiro-ui.test.tsx
 
 Revisão final 2026-11-15: contratos e limites da recuperação documentados, resultados executados registrados e pendências formais globais separadas.
+
+## Revisão pontual da investigação incompleta — 2026-11-27
+
+Causa: atualizar() aceitava respostas independentes, enquanto a interface e adotar() só exigiam lançamento observado compatível. Uma resposta de histórico rejeitada deixava a adoção disponível. A revisão mantém os estados existentes: null significa histórico não obtido; [] significa consulta válida sem eventos.
+
+Decisão: compartilhar a elegibilidade entre interface e adotar(), exigindo fase de investigação, estado/histórico atuais bem-sucedidos, identidade/tipo compatíveis, registro ativo e ausência de operação pendente, além da trava síncrona. Cada atualização limpa ambos os resultados. Não mudar API, backend, persistência ou idempotência do DELETE. Intenção, motivo e base permanecem intactos até adoção explícita; consulta e adoção não fazem PATCH.
+
+Progress da revisão: implementação e sete casos de regressão adicionados; frontend e backend aprovados isoladamente. PostgreSQL indisponível por ausência de Docker, inclusive fora do sandbox. Validação completa e auditoria concluídas com as limitações registradas nas evidências finais.
+
+Descobertas: os quatro testes existentes de DELETE procuravam o rótulo “Confirmo a exclusão lógica deste lançamento.”, mas o modal usa “Confirmo a exclusão deste lançamento.”; apenas os seletores foram alinhados. A execução de regressão antes da correção terminou com sete falhas (três nos cenários novos e quatro nesses seletores). Após correção, frontend passou com 170 testes, lint e build.
+
+A revisão não constitui aprovação humana nem fechamento formal da T-709. O veredito final deve considerar as limitações de execução registradas abaixo.
+
+### Evidências finais da revisão — 2026-11-27
+
+Execução sequencial real: check-frontend.sh código 0 (27 node:test + 143 Vitest = 170, baseline 163, aumento de 7; lint/build aprovados); check-backend.sh código 0 (439, baseline 439; zero falhas/erros/skips); check-postgres.sh código 1 (Docker indisponível, repetido fora do sandbox com o mesmo resultado; os 123 testes do baseline não foram executados nesta revisão); check-all.sh código 1 (backend 439 e frontend 170 aprovados novamente, lint/build aprovados; interrupção na etapa PostgreSQL por Docker indisponível); git diff --check código 0; audit --ci código 1, 216 erros e 94 avisos, iguais ao baseline. Saída resumida do motor: “8 feature(s) · 32 história(s) de usuário · 139 critério(s) de aceite · 133/139 com teste · 94/139 provados”; “216 erro(s), 94 aviso(s)”.
+
+Logs locais: /tmp/fin54-fix-{frontend,backend,postgres,all,audit}.log e /tmp/fin54-regression-before.log. São artefatos temporários, não provas formais versionadas do motor. Testes novos confirmam bloqueio da adoção quando histórico falha, preservação de intenção/motivo/base, recuperação, histórico vazio, invalidação de consulta anterior (falha de estado ou histórico), compatibilidade e ausência de novo PATCH/evento durante investigação/adoção. Regressões de conflito e DELETE idempotente passaram; a contagem de auditoria é verificada no transporte Axios simulado, sem alegação de teste UI contra PostgreSQL.
+
+Veredito: correção funcional implementada e regressões frontend aprovadas, sem pendência funcional identificada nos testes executados. O encerramento funcional definitivo fica condicionado à validação PostgreSQL com Docker disponível e revisão final do código. T-709 continua em-andamento, com pendências formais SDD preservadas; nenhuma aprovação humana, commit, PR ou merge foi realizado.

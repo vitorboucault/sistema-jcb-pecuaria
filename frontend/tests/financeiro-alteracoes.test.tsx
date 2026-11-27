@@ -22,6 +22,8 @@ let falhaPatch: number | 'rede' | 'perdeu-resposta' | null;
 let falhaDelete: number | 'rede' | 'perdeu-resposta' | null;
 let falhaLista: boolean;
 let falhaHistorico: boolean;
+let falhaEstado: boolean;
+let bloqueioConsulta: Promise<void> | null;
 let liberar: (() => void) | null;
 let bloqueio: Promise<void> | null;
 const conteudo = (l: LancamentoFinanceiro) => ({ ...dadosCorrigiveis(l), tipo: l.tipo });
@@ -34,7 +36,7 @@ function erro(config: InternalAxiosRequestConfig, status: number): never {
 }
 beforeEach(() => {
     registro = { ...base }; eventos = [evento('CADASTRO', null, registro)]; requests = []; patches = []; deletes = [];
-    falhaPatch = null; falhaDelete = null; falhaLista = false; falhaHistorico = false; liberar = null; bloqueio = null;
+    falhaPatch = null; falhaDelete = null; falhaLista = false; falhaHistorico = false; falhaEstado = false; bloqueioConsulta = null; liberar = null; bloqueio = null;
     localStorage.setItem('@jcb:user', JSON.stringify({ token: 'jwt-teste' })); sessionStorage.clear();
     api.defaults.adapter = async (config) => {
         requests.push(config);
@@ -45,6 +47,7 @@ beforeEach(() => {
             const lista = !registro.excluidoEm && (!params.tipo || params.tipo === registro.tipo) && (!params.situacao || params.situacao === registro.situacao) ? [registro] : [];
             data = { conteudo: params.pagina === 0 ? lista : [], numeroPagina: params.pagina, tamanhoPagina: params.tamanho, totalElementos: lista.length, totalPaginas: lista.length ? 1 : 0 };
         } else if (config.url === `v1/financeiro/lancamentos/${id}/historico`) {
+            if (bloqueioConsulta) await bloqueioConsulta;
             if (falhaHistorico) erro(config, 503); data = eventos;
         } else if (config.url === 'v1/animais' || config.url === 'v1/lotes' || config.url === 'v1/pastos') {
             data = { conteudo: [{ id: referencia, brincoRgd: 'BR-25', nome: 'Centro existente' }], numeroPagina: 0, tamanhoPagina: 20, totalElementos: 1, totalPaginas: 1 };
@@ -70,7 +73,7 @@ beforeEach(() => {
             status = 204;
             if (falhaDelete === 'perdeu-resposta') throw new AxiosError('resposta perdida');
         } else {
-            if (registro.excluidoEm) erro(config, 404); data = registro;
+            if (falhaEstado || registro.excluidoEm) erro(config, 404); data = registro;
         }
         return { data, status, statusText: 'OK', headers: {}, config };
     };
@@ -90,7 +93,7 @@ async function salvar(user: ReturnType<typeof userEvent.setup>, motivo = 'Ajuste
 }
 async function excluir(user: ReturnType<typeof userEvent.setup>) {
     mudar('Motivo da exclusão', 'Lançamento incorreto');
-    await user.click(modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.'));
+    await user.click(modal().getByLabelText('Confirmo a exclusão deste lançamento.'));
     await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' }));
 }
 
@@ -166,6 +169,7 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
         expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Descrição corrigida por outra pessoa'); expect(patches).toHaveLength(1);
         await user.click(modal().getByRole('button', { name: 'Salvar correção' })); await screen.findByText(/Correção confirmada/);
+        expect(patches).toHaveLength(2); expect(eventos).toHaveLength(2);
         expect(patches[1]).toEqual({ versao: 3, motivo: 'Ajuste', valor: 250 }); expect(registro.descricao).toBe('Descrição corrigida por outra pessoa');
     });
     it('@spec:AC-743 PATCH com resposta perdida não é reenviado nem anunciado como sucesso por coincidência', async () => {
@@ -183,6 +187,60 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         expect(modal().getByText('Informe ao menos uma alteração efetiva.')).toBeDefined(); expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
         vi.spyOn(window, 'confirm').mockReturnValue(true);
         await user.click(modal().getByRole('button', { name: 'Encerrar verificação sem reenviar' })); expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    it('@spec:AC-743 histórico indisponível preserva tentativa aplicada e só recuperação completa libera revisão', async () => {
+        falhaPatch = 'perdeu-resposta';
+        const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user, 'Revisar energia');
+        await modal().findByText(/Resultado incerto/); falhaHistorico = true;
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByText(/investigação está incompleta/);
+        expect(modal().queryByRole('button', { name: 'Usar versão atual para revisão' })).toBeNull();
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('250');
+        expect((modal().getByLabelText('Motivo da correção') as HTMLTextAreaElement).value).toBe('Revisar energia');
+        expect(modal().getByText(/Versão observada: 3. Versão da tentativa: 2/)).toBeDefined();
+        await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
+        falhaHistorico = false;
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await user.click(await modal().findByRole('button', { name: 'Usar versão atual para revisão' }));
+        expect((modal().getByLabelText('Motivo da correção') as HTMLTextAreaElement).value).toBe('Revisar energia');
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
+        await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+        expect(modal().getByText('Informe ao menos uma alteração efetiva.')).toBeDefined();
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
+    });
+    it('@spec:AC-743 histórico vazio válido permite revisão sem criar evento', async () => {
+        falhaPatch = 'rede'; const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
+        await modal().findByText(/Resultado incerto/); eventos = [];
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByText('Histórico consultado: 0 evento(s). Abra Consultar histórico para ver os detalhes.');
+        await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(0);
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('250');
+    });
+    it.each(['historico', 'estado'] as const)('@spec:AC-742 @spec:AC-743 nova consulta incompleta de %s invalida investigação anterior', async (parte) => {
+        falhaPatch = 'rede'; const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
+        await modal().findByText(/Resultado incerto/);
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByRole('button', { name: 'Usar versão atual para revisão' });
+        falhaHistorico = parte === 'historico'; falhaEstado = parte === 'estado';
+        bloqueioConsulta = new Promise<void>(resolve => { liberar = resolve; });
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        expect(modal().queryByRole('button', { name: 'Usar versão atual para revisão' })).toBeNull();
+        await act(async () => liberar?.());
+        await modal().findByText(/investigação está incompleta/);
+        expect(modal().queryByRole('button', { name: 'Usar versão atual para revisão' })).toBeNull();
+        if (parte === 'estado') expect(modal().getByText(/Histórico consultado: 1 evento/)).toBeDefined();
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(1);
+    });
+    it.each(['identidade', 'tipo', 'excluido'] as const)('@spec:AC-743 lançamento incompatível por %s bloqueia adoção', async (incompatibilidade) => {
+        falhaPatch = 'rede'; const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
+        await modal().findByText(/Resultado incerto/);
+        registro = { ...registro, ...(incompatibilidade === 'identidade' ? { id: referencia } : incompatibilidade === 'tipo' ? { tipo: 'RECEITA' as const } : { excluidoEm: '2026-11-15T02:30:00Z' }) };
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByText(/Histórico consultado: 1 evento/);
+        expect(modal().queryByRole('button', { name: 'Usar versão atual para revisão' })).toBeNull();
+        expect(patches).toHaveLength(1); expect(eventos).toHaveLength(1);
     });
     it('@spec:AC-743 DELETE com resposta perdida permite reenvio explícito idempotente do payload original', async () => {
         falhaDelete = 'perdeu-resposta'; const user = await abrir('Excluir'); await excluir(user);
@@ -236,9 +294,9 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         await modal().findByRole('button', { name: 'Usar versão atual para revisão' });
         expect(deletes).toHaveLength(1);
         await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
-        expect((modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.') as HTMLInputElement).checked).toBe(false);
+        expect((modal().getByLabelText('Confirmo a exclusão deste lançamento.') as HTMLInputElement).checked).toBe(false);
         await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' })); expect(deletes).toHaveLength(1);
-        await user.click(modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.'));
+        await user.click(modal().getByLabelText('Confirmo a exclusão deste lançamento.'));
         await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' })); await screen.findByText(/Exclusão lógica confirmada/);
         expect(deletes[1]).toEqual({ versao: 3, motivo: 'Lançamento incorreto' });
     });

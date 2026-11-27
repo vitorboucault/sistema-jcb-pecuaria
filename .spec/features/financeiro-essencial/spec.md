@@ -269,12 +269,12 @@ Como produtor autenticado, quero corrigir equívocos, excluir logicamente e cons
 #### AC-742 — Concorrência
 - **Dado** HTTP 409
 - **Quando** revisar operação
-- **Então** preservará intenção, buscará atual/histórico, mostrará diferenças e exigirá adoção da nova base e confirmação explícitas sem sobrescrita silenciosa.
+- **Então** preservará intenção, buscará atual/histórico, mostrará diferenças e exigirá adoção da nova base e confirmação explícitas sem sobrescrita silenciosa. A adoção exige consulta atual e histórico bem-sucedidos na mesma investigação, identidade/tipo compatíveis, lançamento ativo e ausência de consulta/envio em andamento.
 
 #### AC-743 — Falhas e recuperação
 - **Dado** PATCH ou DELETE sem resposta confirmada
 - **Quando** recuperar tentativa na página montada
-- **Então** não reenviará automaticamente nem inferirá sucesso por campos coincidentes; permitirá consulta/encerramento explícitos e reenvio manual idempotente apenas de DELETE.
+- **Então** não reenviará automaticamente nem inferirá sucesso por campos coincidentes; permitirá consulta/encerramento explícitos e reenvio manual idempotente apenas de DELETE. Investigação incompleta bloqueia adoção na interface e na lógica, preservando intenção, motivo e versão original; nova consulta invalida resultados anteriores. Histórico vazio retornado com sucesso é válido.
 
 #### AC-744 — Ausência de regressões
 - **Dado** fluxos existentes FIN-005.1–005.3
