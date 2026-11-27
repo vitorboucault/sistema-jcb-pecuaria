@@ -5,7 +5,7 @@
 
 ## Objetivo e escopo
 
-Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento; FIN-002.5 entrega correção/exclusão, auditoria e idempotência. FIN-005.1 implementa a primeira interface de listagem. Recorrência, resumo e demais operações pela interface permanecem planejados. O status SDD permanece rascunho porque os critérios funcionais integrais ainda não têm implementação e prova completa.
+Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento; FIN-002.5 entrega correção/exclusão, auditoria e idempotência. FIN-005.1 implementa listagem; FIN-005.2 cadastra; FIN-005.3 confirma movimentos e recupera tentativas; FIN-005.4 corrige/exclui e apresenta histórico. Recorrência, resumo e consultas avançadas permanecem planejados. O status SDD permanece rascunho porque os critérios funcionais integrais ainda não têm implementação e prova completa.
 
 O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situações operacionais, vencimentos opcionais, histórico e correções. Não cria exercícios separados nem um saldo bancário.
 
@@ -237,6 +237,49 @@ Como produtor, quero confirmar movimentos integrais e identificar cadastros apó
 - **Dado** cadastro pendente ou conflito 409
 - **Quando** recuperar
 - **Então** armazenará somente chave/estado, sem dados financeiros/JWT, preservando bloqueio/descarte explícito de conflito e autorização JWT.
+
+### US-709 — Corrigir, excluir e consultar histórico pela interface (FIN-005.4)
+Como produtor autenticado, quero corrigir equívocos, excluir logicamente e consultar eventos preservados sem sobrescrever alterações concorrentes.
+
+#### AC-737 — Acesso às ações
+- **Dado** usuário autenticado e lançamentos ativos
+- **Quando** acessar Financeiro
+- **Então** terá Editar, Excluir e Histórico para pendentes/efetivados, mantendo as ações anteriores; excluídos não terão novas mutações.
+
+#### AC-738 — Correção financeira
+- **Dado** dados atuais, motivo e versão
+- **Quando** salvar correção válida
+- **Então** PATCH conterá somente diferenças efetivas e não campos imutáveis; motivo ou mudança ausente será impedido.
+
+#### AC-739 — Opcionais e invariantes
+- **Dado** campos opcionais/situação/centro corrigidos
+- **Quando** submeter explicitamente
+- **Então** enviará null para limpeza e pares coerentes, preservará tipo/identidade/origem e validará categoria, valor e datas com backend definitivo.
+
+#### AC-740 — Exclusão lógica
+- **Dado** lançamento ativo e versão vigente
+- **Quando** confirmar exclusão com motivo
+- **Então** enviará DELETE com body, aceitará 204 e retirará da listagem ativa sem apagar auditoria ou alterar Rebanho.
+
+#### AC-741 — Histórico auditável
+- **Dado** eventos de cadastro/correção/confirmação/exclusão
+- **Quando** consultar histórico inclusive após exclusão
+- **Então** mostrará ação, autor, instante Bahia, motivo, versão e antes/depois com diferenças, BRL, datas civis e ausências sem inventar informação.
+
+#### AC-742 — Concorrência
+- **Dado** HTTP 409
+- **Quando** revisar operação
+- **Então** preservará intenção, buscará atual/histórico, mostrará diferenças e exigirá adoção da nova base e confirmação explícitas sem sobrescrita silenciosa.
+
+#### AC-743 — Falhas e recuperação
+- **Dado** PATCH ou DELETE sem resposta confirmada
+- **Quando** recuperar tentativa na página montada
+- **Então** não reenviará automaticamente nem inferirá sucesso por campos coincidentes; permitirá consulta/encerramento explícitos e reenvio manual idempotente apenas de DELETE.
+
+#### AC-744 — Ausência de regressões
+- **Dado** fluxos existentes FIN-005.1–005.3
+- **Quando** usar novas operações
+- **Então** preservará autenticação, cadastro, listagem/filtros/paginação, confirmações e recuperações anteriores; recarga falha não apaga sucesso confirmado.
 
 ## Regras de negócio e datas
 
@@ -498,3 +541,19 @@ Apenas o fechamento durante POST ou atualização explícita em curso permanece 
 A consulta distingue confirmação já efetivada na mesma data/tipo (reconhecimento automático sem POST), lançamento ainda pendente e compatível (retomada manual com data/versão originais) e lançamento efetivado em outra data. Neste último caso mostra a data do backend em DD/MM/AAAA, oculta Retomar confirmação e conserva a tentativa até reconhecimento explícito ou descarte confirmado. Reconhecer situação atual solicita confirmação ao usuário; cancelar conserva os quatro campos, confirmar limpa a tentativa e atualiza a listagem sem POST. Divergências de identidade/tipo, exclusão ou estado incompatível não oferecem retomada insegura. Falha de comunicação mantém a identificação e permite nova consulta.
 
 O sessionStorage é temporário e limitado à sessão da aba. Cadastro pendente armazena somente chaveOperacao e estado. Confirmação pendente armazena somente lancamentoId, tipoOperacao, dataEfetivacao e versao. A data de efetivação é indispensável para comparar e reenviar a mesma confirmação com segurança; não são armazenados JWT, descrição, valor monetário ou payload financeiro completo. A estrutura existente de armazenamento não foi modificada. Recuperação nunca cria lançamentos ou pagamentos automaticamente.
+
+## FIN-005.4 — Correção, exclusão lógica e histórico pela interface
+
+Cada linha ativa oferece Editar, Excluir e Histórico, tanto pendente quanto efetivada, sob a rota autenticada existente. Pagamento/recebimento continuam disponíveis somente para pendentes. Nenhuma ação de edição/nova exclusão é oferecida para excluído; após DELETE confirmado, a mensagem mantém um botão para histórico por UUID mesmo fora da lista ativa. Esse acesso fica disponível na página montada, sem introduzir listagem de excluídos ou novo contrato.
+
+Edição/exclusão consultam GET atualizado ao abrir. Edição permite somente descrição, valor, categoria, referência, vencimento, situação/data efetiva e centro/referência. Tipo, UUID, chave, origem e autoria nunca são enviados como corrigíveis. PATCH exige motivo, versão e ao menos uma mudança efetiva; envia apenas diferenças normalizadas. Campos ausentes preservam; null limpa vencimento/referência/efetivação permitidos. Mudar centro envia tipoDeCusto/referenciaId juntos, GERAL limpa referência; PENDENTE limpa data efetiva. Alterar situação exige checkbox explícito do impacto financeiro, além do clique em Salvar correção. EFETIVADO exige data válida não futura em America/Bahia; categoria e valor respeitam o contrato existente. O vínculo atual é mostrado como preservado, sem inventar nome; substituir usa o seletor paginado de centros existentes, sem UUID digitado.
+
+Excluir mostra descrição/tipo/valor/situação, informa retirada da lista ativa com histórico preservado e exige motivo e checkbox de confirmação. DELETE envia body com motivo e versão, e somente 204 confirma a exclusão. Não altera animais/lotes/pastos ou apaga fisicamente dados. Após sucesso, recarrega a página atual mantendo filtros; a lógica existente ajusta página vazia. Sucesso confirmado é independente de falha posterior da consulta. Eventos continuam acessíveis pelo GET historico do registro excluído.
+
+HTTP 409 bloqueia reenvio e conserva intenção. Atualizar dados consulta estado atual e histórico; mostra diferenças e versões, sem POST/PATCH/DELETE. Usar versão atual para revisão é ação explícita: aplica somente os campos da intenção original sobre a nova base, preservando mudanças de terceiros em campos não editados. Um novo clique de salvar/confirmar é exigido, inclusive novo checkbox de exclusão ou correção de situação quando pertinente. Não reenviar automaticamente com versão substituída.
+
+Rede/timeout/5xx preservam intenção somente em memória enquanto a página está montada; fechar e retomar não a descartam. Uma alteração incerta impede iniciar outra edição/exclusão até retomar ou encerrar explicitamente a verificação com aviso. Consulta de estado/histórico nunca conclui sucesso só por coincidência de valores. PATCH não tem idempotência de tentativa: não há botão de reenvio cego; adotar nova base exige revisão, e ausência de delta bloqueia gravação para não criar evento redundante. DELETE incerto pode ser reenviado manualmente com payload original, usando a idempotência existente; só 204 confirma. Encerrar verificação não desfaz alterações nem envia operação. Intenção não é gravada no navegador, e recuperações anteriores de cadastro/confirmação permanecem separadas e intactas.
+
+Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
+
+Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. FIN-005.5 permanece futura e não antecipa recorrências/resumos dependentes de FIN-003/FIN-004.

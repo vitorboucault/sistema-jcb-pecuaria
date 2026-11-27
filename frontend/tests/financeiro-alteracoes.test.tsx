@@ -1,0 +1,267 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import { api } from '../src/shared/api/client';
+import { FinanceiroPage } from '../src/features/financeiro/pages/FinanceiroPage';
+import { dadosCorrigiveis } from '../src/features/financeiro/alteracoesFinanceiras';
+import type { CorrecaoFinanceiraInput, EventoFinanceiro, LancamentoFinanceiro } from '../src/features/financeiro/types';
+const id = '10000000-0000-0000-0000-000000000001';
+const referencia = '20000000-0000-0000-0000-000000000001';
+const base: LancamentoFinanceiro = { id, tipo: 'DESPESA', descricao: 'Energia da fazenda', valor: 200, categoria: 'ENERGIA', dataReferencia: '2025-01-01',
+    dataVencimento: '2025-01-20', situacao: 'PENDENTE', dataEfetivacao: null, tipoDeCusto: 'GERAL', referenciaId: null, versao: 2,
+    chaveOperacao: '30000000-0000-0000-0000-000000000001', excluidoEm: null, criadoEm: null, criadoPor: null, atualizadoEm: null,
+    atualizadoPor: null, origemTipo: 'COMPRA_ANIMAL', origemId: referencia };
+const originalAdapter = api.defaults.adapter;
+let registro: LancamentoFinanceiro;
+let eventos: EventoFinanceiro[];
+let requests: InternalAxiosRequestConfig[];
+let patches: CorrecaoFinanceiraInput[];
+let deletes: { versao: number; motivo: string }[];
+let falhaPatch: number | 'rede' | 'perdeu-resposta' | null;
+let falhaDelete: number | 'rede' | 'perdeu-resposta' | null;
+let falhaLista: boolean;
+let falhaHistorico: boolean;
+let liberar: (() => void) | null;
+let bloqueio: Promise<void> | null;
+const conteudo = (l: LancamentoFinanceiro) => ({ ...dadosCorrigiveis(l), tipo: l.tipo });
+function evento(acao: string, antes: LancamentoFinanceiro | null, depois: LancamentoFinanceiro): EventoFinanceiro {
+    return { acao, autor: 'USUARIO:dono', instante: '2026-11-15T02:30:00Z', motivo: acao === 'CADASTRO' ? null : 'Ajuste',
+        antes: antes ? conteudo(antes) : null, depois: conteudo(depois), versao: depois.versao, origemTipo: depois.origemTipo, origemId: depois.origemId, excluidoEm: depois.excluidoEm };
+}
+function erro(config: InternalAxiosRequestConfig, status: number): never {
+    throw new AxiosError('erro', undefined, config, undefined, { config, status, statusText: 'Error', headers: {}, data: {} });
+}
+beforeEach(() => {
+    registro = { ...base }; eventos = [evento('CADASTRO', null, registro)]; requests = []; patches = []; deletes = [];
+    falhaPatch = null; falhaDelete = null; falhaLista = false; falhaHistorico = false; liberar = null; bloqueio = null;
+    localStorage.setItem('@jcb:user', JSON.stringify({ token: 'jwt-teste' })); sessionStorage.clear();
+    api.defaults.adapter = async (config) => {
+        requests.push(config);
+        let data: unknown; let status = 200;
+        if (config.url === 'v1/financeiro/lancamentos') {
+            if (falhaLista) erro(config, 503);
+            const params = config.params as { pagina: number; tamanho: number; tipo?: string; situacao?: string };
+            const lista = !registro.excluidoEm && (!params.tipo || params.tipo === registro.tipo) && (!params.situacao || params.situacao === registro.situacao) ? [registro] : [];
+            data = { conteudo: params.pagina === 0 ? lista : [], numeroPagina: params.pagina, tamanhoPagina: params.tamanho, totalElementos: lista.length, totalPaginas: lista.length ? 1 : 0 };
+        } else if (config.url === `v1/financeiro/lancamentos/${id}/historico`) {
+            if (falhaHistorico) erro(config, 503); data = eventos;
+        } else if (config.url === 'v1/animais' || config.url === 'v1/lotes' || config.url === 'v1/pastos') {
+            data = { conteudo: [{ id: referencia, brincoRgd: 'BR-25', nome: 'Centro existente' }], numeroPagina: 0, tamanhoPagina: 20, totalElementos: 1, totalPaginas: 1 };
+        } else if (config.method === 'patch') {
+            const body = JSON.parse(config.data as string) as CorrecaoFinanceiraInput; patches.push(body);
+            if (bloqueio) await bloqueio;
+            if (typeof falhaPatch === 'number') erro(config, falhaPatch);
+            if (falhaPatch === 'rede') throw new AxiosError('rede');
+            if (registro.excluidoEm || body.versao !== registro.versao) erro(config, 409);
+            const { motivo, versao, ...campos } = body;
+            const antes = registro; registro = { ...registro, ...campos, versao: versao + 1 };
+            eventos.push({ ...evento('CORRECAO', antes, registro), motivo }); data = registro;
+            if (falhaPatch === 'perdeu-resposta') throw new AxiosError('resposta perdida');
+        } else if (config.method === 'delete') {
+            const body = JSON.parse(config.data as string) as { versao: number; motivo: string }; deletes.push(body);
+            if (typeof falhaDelete === 'number') erro(config, falhaDelete);
+            if (falhaDelete === 'rede') throw new AxiosError('rede');
+            if (!registro.excluidoEm) {
+                if (body.versao !== registro.versao) erro(config, 409);
+                const antes = registro; registro = { ...registro, versao: registro.versao + 1, excluidoEm: '2026-11-15T02:30:00Z' };
+                eventos.push({ ...evento('EXCLUSAO', antes, registro), motivo: body.motivo });
+            }
+            status = 204;
+            if (falhaDelete === 'perdeu-resposta') throw new AxiosError('resposta perdida');
+        } else {
+            if (registro.excluidoEm) erro(config, 404); data = registro;
+        }
+        return { data, status, statusText: 'OK', headers: {}, config };
+    };
+});
+afterEach(() => { cleanup(); api.defaults.adapter = originalAdapter; localStorage.clear(); sessionStorage.clear(); });
+const modal = () => within(screen.getByRole('dialog'));
+async function abrir(acao = 'Editar') {
+    render(<FinanceiroPage />); const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: acao }));
+    if (acao === 'Editar') await modal().findByLabelText('Motivo da correção');
+    if (acao === 'Excluir') await modal().findByLabelText('Motivo da exclusão');
+    return user;
+}
+function mudar(nome: string, value: string) { fireEvent.change(modal().getByLabelText(nome), { target: { value } }); }
+async function salvar(user: ReturnType<typeof userEvent.setup>, motivo = 'Ajuste') {
+    mudar('Motivo da correção', motivo); await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+}
+async function excluir(user: ReturnType<typeof userEvent.setup>) {
+    mudar('Motivo da exclusão', 'Lançamento incorreto');
+    await user.click(modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.'));
+    await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' }));
+}
+
+describe('alterações financeiras com transporte Axios controlado', () => {
+    it.each(['DESPESA', 'RECEITA'] as const)('@spec:AC-737 @spec:AC-738 corrige %s com GET atualizado e somente campo alterado', async (tipo) => {
+        registro = { ...registro, tipo, categoria: tipo === 'DESPESA' ? 'ENERGIA' : 'VENDA_LEITE' };
+        const user = await abrir(); mudar('Valor (R$)', '250,50'); await salvar(user);
+        await screen.findByText(/Correção confirmada/);
+        expect(patches).toEqual([{ versao: 2, motivo: 'Ajuste', valor: 250.5 }]);
+        expect(registro.id).toBe(id); expect(registro.tipo).toBe(tipo); expect(registro.origemId).toBe(referencia);
+        expect(requests.find(r => r.method === 'patch')?.headers.Authorization).toBe('Bearer jwt-teste');
+        expect(requests.findIndex(r => r.url === `v1/financeiro/lancamentos/${id}` && r.method === 'get')).toBeLessThan(requests.findIndex(r => r.method === 'patch'));
+        expect(requests.every(r => r.url?.startsWith('v1/financeiro/'))).toBe(true);
+    });
+    it('@spec:AC-738 impede motivo vazio e correção sem alteração efetiva', async () => {
+        const user = await abrir(); await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+        expect(modal().getByRole('alert').textContent).toContain('motivo');
+        await salvar(user); expect(modal().getByRole('alert').textContent).toContain('alteração efetiva'); expect(patches).toHaveLength(0);
+        mudar('Valor (R$)', '0'); await salvar(user); expect(modal().getByRole('alert').textContent).toContain('valor positivo'); expect(patches).toHaveLength(0);
+    });
+    it('@spec:AC-739 categoria, vencimento e centro são corrigidos com null explícito e campos coerentes', async () => {
+        registro = { ...registro, tipoDeCusto: 'ANIMAL', referenciaId: referencia };
+        const user = await abrir();
+        await user.selectOptions(modal().getByLabelText('Categoria'), 'SERVICOS');
+        mudar('Data de vencimento (opcional)', '');
+        await user.selectOptions(modal().getByLabelText('Centro de custo'), 'GERAL'); await salvar(user);
+        await screen.findByText(/Correção confirmada/);
+        expect(patches[0]).toEqual({ versao: 2, motivo: 'Ajuste', categoria: 'SERVICOS', dataVencimento: null, tipoDeCusto: 'GERAL', referenciaId: null });
+    });
+    it.each(['ANIMAL', 'LOTE', 'PASTO'] as const)('@spec:AC-739 escolhe centro %s existente sem UUID digitado', async (tipo) => {
+        const user = await abrir(); await user.selectOptions(modal().getByLabelText('Centro de custo'), tipo);
+        await modal().findByRole('option', { name: tipo === 'ANIMAL' ? 'BR-25' : 'Centro existente' });
+        await user.selectOptions(modal().getByLabelText('Registro do centro de custo'), referencia); await salvar(user);
+        await screen.findByText(/Correção confirmada/); expect(patches[0]).toMatchObject({ tipoDeCusto: tipo, referenciaId: referencia });
+    });
+    it('@spec:AC-739 correção explícita de efetivado para pendente limpa data efetiva', async () => {
+        registro = { ...registro, situacao: 'EFETIVADO', dataEfetivacao: '2025-01-02' };
+        const user = await abrir(); await user.selectOptions(modal().getByLabelText('Situação'), 'PENDENTE'); await salvar(user);
+        expect(modal().getByRole('alert').textContent).toContain('impacto financeiro'); expect(patches).toHaveLength(0);
+        await user.click(modal().getByLabelText('Confirmo a correção de situação e seu impacto no resultado financeiro.')); await salvar(user);
+        await screen.findByText(/Correção confirmada/);
+        expect(patches[0]).toEqual({ motivo: 'Ajuste', versao: 2, situacao: 'PENDENTE', dataEfetivacao: null });
+        expect(requests.some(r => r.url?.endsWith('/pagar') || r.url?.endsWith('/receber'))).toBe(false);
+    });
+    it('@spec:AC-739 correção para efetivado exige data válida não futura e reconhecimento', async () => {
+        const user = await abrir(); await user.selectOptions(modal().getByLabelText('Situação'), 'EFETIVADO');
+        await salvar(user); expect(patches).toHaveLength(0);
+        mudar('Data de efetivação', '2099-01-01'); await salvar(user); expect(patches).toHaveLength(0);
+        mudar('Data de efetivação', '2025-01-02'); await user.click(modal().getByLabelText('Confirmo a correção de situação e seu impacto no resultado financeiro.')); await salvar(user);
+        await screen.findByText(/Correção confirmada/); expect(patches[0]).toMatchObject({ situacao: 'EFETIVADO', dataEfetivacao: '2025-01-02' });
+    });
+    it('@spec:AC-740 cancelamento não exclui; motivo e confirmação são obrigatórios', async () => {
+        const user = await abrir('Excluir'); await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' }));
+        expect(modal().getByRole('alert').textContent).toContain('motivo'); expect(deletes).toHaveLength(0);
+        await user.click(modal().getByRole('button', { name: 'Cancelar' })); expect(screen.queryByRole('dialog')).toBeNull(); expect(deletes).toHaveLength(0);
+    });
+    it('@spec:AC-740 @spec:AC-741 exclusão lógica 204 mantém acesso ao histórico fora da lista ativa', async () => {
+        const user = await abrir('Excluir'); await excluir(user); await screen.findByText(/Exclusão lógica confirmada/);
+        await screen.findByText('Nenhum lançamento financeiro cadastrado.');
+        expect(deletes).toEqual([{ versao: 2, motivo: 'Lançamento incorreto' }]);
+        await user.click(screen.getByRole('button', { name: 'Ver histórico do lançamento excluído' }));
+        await modal().findByText(/Exclusão —/); expect(modal().getByText(/Cadastro —/)).toBeDefined();
+        expect(requests.some(r => !r.url?.startsWith('v1/financeiro/'))).toBe(false);
+    });
+    it('@spec:AC-742 conflito exige atualização explícita e reaplica somente intenção, preservando alterações de terceiros', async () => {
+        const user = await abrir(); mudar('Valor (R$)', '250');
+        registro = { ...registro, versao: 3, descricao: 'Descrição corrigida por outra pessoa' };
+        await salvar(user); await modal().findByText(/Os dados podem ter sido alterados/); expect(patches).toHaveLength(1);
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).matches(':disabled')).toBe(true);
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByRole('button', { name: 'Usar versão atual para revisão' });
+        expect(modal().getByText('Descrição corrigida por outra pessoa')).toBeDefined(); expect(patches).toHaveLength(1);
+        await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
+        expect((modal().getByLabelText('Descrição') as HTMLInputElement).value).toBe('Descrição corrigida por outra pessoa'); expect(patches).toHaveLength(1);
+        await user.click(modal().getByRole('button', { name: 'Salvar correção' })); await screen.findByText(/Correção confirmada/);
+        expect(patches[1]).toEqual({ versao: 3, motivo: 'Ajuste', valor: 250 }); expect(registro.descricao).toBe('Descrição corrigida por outra pessoa');
+    });
+    it('@spec:AC-743 PATCH com resposta perdida não é reenviado nem anunciado como sucesso por coincidência', async () => {
+        falhaPatch = 'perdeu-resposta';
+        const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
+        await modal().findByText(/Resultado incerto/); expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
+        await user.click(modal().getByRole('button', { name: 'Fechar e retomar depois' }));
+        await user.click(screen.getByRole('button', { name: 'Retomar alteração não resolvida' }));
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('250');
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByRole('button', { name: 'Usar versão atual para revisão' });
+        expect(screen.queryByText(/Correção confirmada/)).toBeNull(); expect(patches).toHaveLength(1);
+        await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
+        await user.click(modal().getByRole('button', { name: 'Salvar correção' }));
+        expect(modal().getByText('Informe ao menos uma alteração efetiva.')).toBeDefined(); expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
+        vi.spyOn(window, 'confirm').mockReturnValue(true);
+        await user.click(modal().getByRole('button', { name: 'Encerrar verificação sem reenviar' })); expect(screen.queryByRole('dialog')).toBeNull();
+    });
+    it('@spec:AC-743 DELETE com resposta perdida permite reenvio explícito idempotente do payload original', async () => {
+        falhaDelete = 'perdeu-resposta'; const user = await abrir('Excluir'); await excluir(user);
+        await modal().findByText(/Resultado incerto/); expect(deletes).toHaveLength(1);
+        expect(screen.queryByText(/Exclusão lógica confirmada/)).toBeNull();
+        falhaDelete = null; await user.click(modal().getByRole('button', { name: 'Reenviar exclusão original' }));
+        await screen.findByText(/Exclusão lógica confirmada/); expect(deletes).toHaveLength(2); expect(deletes[1]).toEqual(deletes[0]);
+        expect(eventos.filter(e => e.acao === 'EXCLUSAO')).toHaveLength(1);
+    });
+    it('@spec:AC-743 falha da recarga após sucesso conserva a confirmação e só refaz GET', async () => {
+        const user = await abrir(); mudar('Valor (R$)', '250'); falhaLista = true; await salvar(user);
+        await screen.findByText(/Correção confirmada/); await screen.findByText(/Não foi possível carregar os lançamentos/);
+        expect(patches).toHaveLength(1); falhaLista = false;
+        await user.click(screen.getByRole('button', { name: 'Tentar novamente' })); await screen.findByRole('table'); expect(patches).toHaveLength(1);
+    });
+    it('@spec:AC-743 envio simultâneo é bloqueado por trava síncrona', async () => {
+        bloqueio = new Promise<void>(resolve => { liberar = resolve; });
+        await abrir(); mudar('Valor (R$)', '250'); mudar('Motivo da correção', 'Ajuste');
+        const form = screen.getByRole('dialog').querySelector('form'); if (!form) throw new Error('Form ausente');
+        fireEvent.submit(form); fireEvent.submit(form); await waitFor(() => expect(patches).toHaveLength(1));
+        await act(async () => liberar?.()); await screen.findByText(/Correção confirmada/); expect(patches).toHaveLength(1);
+    });
+    it('@spec:AC-741 histórico apresenta campos alterados, BRL, data civil e horário Bahia sem inventar ausentes', async () => {
+        const depois = { ...registro, valor: 250.5, versao: 3 };
+        eventos.push({ ...evento('CORRECAO', registro, depois), motivo: 'Valor incorreto' });
+        eventos.push({ ...evento('PAGAMENTO', depois, { ...depois, situacao: 'EFETIVADO', dataEfetivacao: '2025-01-02', versao: 4 }), autor: null, motivo: null, instante: null });
+        const user = await abrir('Histórico');
+        await modal().findByText(/Correção —/);
+        expect(modal().getByText('Valor incorreto')).toBeDefined();
+        expect(modal().getAllByText('Alterado').length).toBeGreaterThan(0);
+        expect(modal().getByText(/Correção — 14\/11\/2026,? 23:30:00 \(America\/Bahia\)/)).toBeDefined();
+        expect(modal().getAllByText(/R\$\s*250,50/).length).toBeGreaterThan(0);
+        expect(modal().getByText(/Pagamento — Data\/hora não informadas/)).toBeDefined();
+        expect(modal().getAllByText('Não informado').length).toBeGreaterThan(0);
+        expect(modal().getAllByText('01/01/2025').length).toBeGreaterThan(0);
+        expect(modal().queryByRole('textbox')).toBeNull();
+        await user.click(modal().getByRole('button', { name: 'Fechar' })); expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it.each([400, 404])('@spec:AC-743 erro PATCH HTTP %i preserva intenção sem anunciar sucesso', async (status) => {
+        falhaPatch = status; const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
+        await modal().findByText(status === 400 ? /Dados inválidos/ : /não está disponível/);
+        expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('250');
+        expect((modal().getByLabelText('Motivo da correção') as HTMLTextAreaElement).value).toBe('Ajuste');
+        expect(patches).toHaveLength(1); expect(screen.queryByText(/Correção confirmada/)).toBeNull();
+    });
+    it('@spec:AC-742 conflito DELETE exige nova versão e nova confirmação explícita', async () => {
+        const user = await abrir('Excluir'); registro = { ...registro, versao: 3, descricao: 'Descrição atualizada' };
+        await excluir(user); await modal().findByText(/Os dados podem ter sido alterados/);
+        await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
+        await modal().findByRole('button', { name: 'Usar versão atual para revisão' });
+        expect(deletes).toHaveLength(1);
+        await user.click(modal().getByRole('button', { name: 'Usar versão atual para revisão' }));
+        expect((modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.') as HTMLInputElement).checked).toBe(false);
+        await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' })); expect(deletes).toHaveLength(1);
+        await user.click(modal().getByLabelText('Confirmo a exclusão lógica deste lançamento.'));
+        await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' })); await screen.findByText(/Exclusão lógica confirmada/);
+        expect(deletes[1]).toEqual({ versao: 3, motivo: 'Lançamento incorreto' });
+    });
+    it('@spec:AC-743 histórico falho permite nova consulta, vazio não inventa eventos', async () => {
+        falhaHistorico = true; const user = await abrir('Histórico'); await modal().findByText(/Não foi possível carregar o histórico/);
+        falhaHistorico = false; eventos = [];
+        await user.click(modal().getByRole('button', { name: 'Atualizar histórico' }));
+        await modal().findByText('Nenhum evento histórico disponível.'); expect(patches).toHaveLength(0); expect(deletes).toHaveLength(0);
+    });
+    it('@spec:AC-743 DELETE sem resposta após rede pode ser fechado e retomado com a mesma intenção', async () => {
+        falhaDelete = 'rede'; const user = await abrir('Excluir'); await excluir(user); await modal().findByText(/Resultado incerto/);
+        await user.click(modal().getByRole('button', { name: 'Fechar e retomar depois' }));
+        await user.click(screen.getByRole('button', { name: 'Retomar alteração não resolvida' }));
+        expect((modal().getByLabelText('Motivo da exclusão') as HTMLTextAreaElement).value).toBe('Lançamento incorreto');
+        expect(deletes).toHaveLength(1); falhaDelete = null;
+        await user.click(modal().getByRole('button', { name: 'Reenviar exclusão original' })); await screen.findByText(/Exclusão lógica confirmada/);
+        expect(deletes[1]).toEqual(deletes[0]);
+    });
+    it('@spec:AC-743 intenção incerta só é encerrada após confirmação do usuário', async () => {
+        falhaPatch = 'rede'; const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user); await modal().findByText(/Resultado incerto/);
+        const confirmar = vi.spyOn(window, 'confirm').mockReturnValue(false);
+        await user.click(modal().getByRole('button', { name: 'Encerrar verificação sem reenviar' })); expect(screen.getByRole('dialog')).toBeDefined();
+        expect(patches).toHaveLength(1); confirmar.mockReturnValue(true);
+        await user.click(modal().getByRole('button', { name: 'Encerrar verificação sem reenviar' })); expect(screen.queryByRole('dialog')).toBeNull(); expect(patches).toHaveLength(1);
+    });
+});

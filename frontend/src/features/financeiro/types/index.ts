@@ -45,3 +45,13 @@ export type RegistrarLancamentoFinanceiroInput = Pick<LancamentoFinanceiro,
     'situacao' | 'dataEfetivacao' | 'tipoDeCusto' | 'referenciaId'> & { chaveOperacao: string };
 export interface OpcaoCentroFinanceiro { id: string; rotulo: string }
 export type PaginaCentrosFinanceiros = Pagina<OpcaoCentroFinanceiro>;
+
+export type DadosCorrigiveis = Pick<LancamentoFinanceiro, 'descricao' | 'valor' | 'categoria' | 'dataReferencia' |
+    'dataVencimento' | 'situacao' | 'dataEfetivacao' | 'tipoDeCusto' | 'referenciaId'>;
+export type CorrecaoFinanceiraInput = Partial<DadosCorrigiveis> & { motivo: string; versao: number };
+export type ConteudoFinanceiro = DadosCorrigiveis & Pick<LancamentoFinanceiro, 'tipo'>;
+export interface EventoFinanceiro {
+    acao: string; autor: string | null; instante: string | null; motivo: string | null;
+    antes: ConteudoFinanceiro | null; depois: ConteudoFinanceiro | null; versao: number;
+    origemTipo: string | null; origemId: string | null; excluidoEm: string | null;
+}

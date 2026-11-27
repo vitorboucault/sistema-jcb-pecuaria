@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, ChevronLeft, ChevronRight, RefreshCw, Wallet, Plus } from 'lucide-react';
+import { AlteracaoFinanceiraModal } from '../components/AlteracaoFinanceiraModal';
+import { DialogoFinanceiro } from '../components/DialogoFinanceiro';
+import { HistoricoFinanceiro } from '../components/HistoricoFinanceiro';
 import { RecuperacaoConfirmacao } from '../components/RecuperacaoConfirmacao';
 import { ConfirmacaoFinanceiraModal } from '../components/ConfirmacaoFinanceiraModal';
 import { categorias } from '../cadastroFinanceiro';
@@ -20,6 +23,18 @@ interface Resultado {
 }
 
 export const FinanceiroPage = () => {
+    const [alteracao, setAlteracao] = useState<{ id: string; modo: 'editar' | 'excluir'; aberto: boolean } | null>(null);
+    const [pendente, setPendente] = useState(false);
+    const [avisoAlteracao, setAvisoAlteracao] = useState<string | null>(null);
+    const [concluida, setConcluida] = useState<{ id: string; modo: 'editar' | 'excluir' } | null>(null);
+    const [historicoId, setHistoricoId] = useState<string | null>(null);
+    const abrirAlteracao = (id: string, modo: 'editar' | 'excluir') => {
+        setConcluida(null);
+        if (pendente && alteracao && (alteracao.id !== id || alteracao.modo !== modo)) {
+            setAvisoAlteracao('Existe uma alteração com resultado não resolvido. Retome ou encerre explicitamente a verificação antes de iniciar outra alteração.'); return;
+        }
+        setAvisoAlteracao(null); setAlteracao({ id, modo, aberto: true });
+    };
     const [recuperado, setRecuperado] = useState<LancamentoFinanceiro | null>(null);
     const [revisaoConfirmacao, setRevisaoConfirmacao] = useState(0);
     const [confirmando, setConfirmando] = useState<LancamentoFinanceiro | null>(null);
@@ -74,6 +89,18 @@ export const FinanceiroPage = () => {
                 </div>
             </div>
 
+            {avisoAlteracao && <p role="alert" className="rounded border border-amber-700 p-4">{avisoAlteracao}</p>}
+            {pendente && alteracao && !alteracao.aberto && <button className={botao} onClick={() => setAlteracao({ ...alteracao, aberto: true })}>Retomar alteração não resolvida</button>}
+            {concluida && <div role="status" className="rounded border border-emerald-800 p-4 text-emerald-300">
+                {concluida.modo === 'editar' ? 'Correção confirmada.' : 'Exclusão lógica confirmada.'} A listagem será recarregada mantendo filtros e página.
+                <button className={`${botao} ml-2`} onClick={() => setHistoricoId(concluida.id)}>{concluida.modo === 'excluir' ? 'Ver histórico do lançamento excluído' : 'Ver histórico do lançamento corrigido'}</button>
+            </div>}
+            {historicoId && <DialogoFinanceiro titulo="Histórico do lançamento" aberto onClose={() => setHistoricoId(null)}><HistoricoFinanceiro id={historicoId} /></DialogoFinanceiro>}
+            {alteracao && <AlteracaoFinanceiraModal key={`${alteracao.id}-${alteracao.modo}`} id={alteracao.id} modo={alteracao.modo} aberto={alteracao.aberto}
+                onPendente={setPendente}
+                onClose={() => { if (pendente) setAlteracao({ ...alteracao, aberto: false }); else setAlteracao(null); }}
+                onEncerrar={() => { setPendente(false); setAlteracao(null); setAvisoAlteracao(null); }}
+                onConcluido={() => { setConcluida({ id: alteracao.id, modo: alteracao.modo }); setAlteracao(null); setPendente(false); setAvisoAlteracao(null); setConsulta(atual => ({ ...atual, tentativa: atual.tentativa + 1 })); }} />}
             {recuperado && <div role="status" className="rounded border border-emerald-800 p-4">
                 Cadastro localizado pela chave. Confira o lançamento associado:
                 <p>{recuperado.descricao} · {moeda.format(recuperado.valor)} · {recuperado.tipo} · {recuperado.situacao}{recuperado.excluidoEm ? ' · Excluído' : ''}</p>
@@ -151,7 +178,9 @@ export const FinanceiroPage = () => {
                                         {lancamento.situacao === 'PENDENTE' ? 'Pendente' : lancamento.tipo === 'DESPESA' ? 'Pago' : 'Recebido'}
                                     </span></td>
                                     <td className={`whitespace-nowrap px-5 py-4 text-right font-semibold tabular-nums ${lancamento.tipo === 'RECEITA' ? 'text-emerald-400' : 'text-stone-100'}`}>{moeda.format(lancamento.valor)}</td>
-                                    <td className="px-5 py-4">{lancamento.situacao === 'PENDENTE' && <button className={botao} onClick={() => { setConfirmado(null); setConfirmando(lancamento); }}>{lancamento.tipo === 'DESPESA' ? 'Registrar pagamento' : 'Registrar recebimento'}</button>}</td>
+                                    <td className="px-5 py-4"><div className="flex flex-wrap gap-2 min-w-48">{!lancamento.excluidoEm && <><button className={botao} onClick={() => abrirAlteracao(lancamento.id, 'editar')}>Editar</button><button className={botao} onClick={() => abrirAlteracao(lancamento.id, 'excluir')}>Excluir</button></>}
+                                        <button className={botao} onClick={() => setHistoricoId(lancamento.id)}>Histórico</button>
+                                        {!lancamento.excluidoEm && lancamento.situacao === 'PENDENTE' && <button className={botao} onClick={() => { setConfirmado(null); setConfirmando(lancamento); }}>{lancamento.tipo === 'DESPESA' ? 'Registrar pagamento' : 'Registrar recebimento'}</button>}</div></td>
                                 </tr>)}
                             </tbody>
                         </table>

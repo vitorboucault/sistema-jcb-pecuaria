@@ -57,7 +57,10 @@ describe('Financeiro renderizado', () => {
         }
         expect(screen.getByRole('button', { name: 'Anterior' }).hasAttribute('disabled')).toBe(true);
         expect(screen.getByRole('button', { name: 'Próxima' }).hasAttribute('disabled')).toBe(true);
-        expect(screen.queryByRole('button', { name: /Cadastrar|Pagar|Receber|Excluir|Corrigir/ })).toBeNull();
+        expect(screen.queryByRole('button', { name: /Cadastrar|Pagar|Receber|Corrigir/ })).toBeNull();
+        expect(screen.getAllByRole('button', { name: 'Editar' })).toHaveLength(4);
+        expect(screen.getAllByRole('button', { name: 'Excluir' })).toHaveLength(4);
+        expect(screen.getAllByRole('button', { name: 'Histórico' })).toHaveLength(4);
     });
     it('@spec:AC-718 troca páginas sem acumular linhas e filtros combinados reiniciam a página', async () => {
         registros = Array.from({ length: 21 }, (_, n) => lancamento(n + 1, n % 2 ? 'RECEITA' : 'DESPESA', 'PENDENTE'));
@@ -146,7 +149,7 @@ describe('Financeiro renderizado', () => {
         expect(within(screen.getByRole('navigation', { name: 'Menu principal' })).getByRole('link', { name: 'Financeiro' }).getAttribute('href')).toBe('/financeiro');
         await screen.findByText('Lançamento 1'); expect(consultas).toHaveLength(1);
     });
-    it('@spec:AC-721 acesso anônimo redireciona para login sem consultar API', async () => {
+    it('@spec:AC-737 @spec:AC-744 @spec:AC-721 acesso anônimo redireciona para login sem consultar API', async () => {
         render(<MemoryRouter initialEntries={['/financeiro']}><AuthProvider><AppRoutes /></AuthProvider></MemoryRouter>);
         await screen.findByRole('button', { name: 'Acessar Fazenda' });
         expect(screen.queryByRole('heading', { name: 'Financeiro' })).toBeNull(); expect(consultas).toHaveLength(0);

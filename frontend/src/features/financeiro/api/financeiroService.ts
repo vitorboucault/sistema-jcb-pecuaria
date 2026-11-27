@@ -1,9 +1,21 @@
 import { api } from '../../../shared/api/client';
-import type { ConsultaLancamentos, PaginaLancamentos } from '../types';
+import type { ConsultaLancamentos, PaginaLancamentos, CorrecaoFinanceiraInput, EventoFinanceiro } from '../types';
 import type { LancamentoFinanceiro, RegistrarLancamentoFinanceiroInput, TipoCentroFinanceiro, PaginaCentrosFinanceiros } from '../types';
 import type { Pagina } from '../../rebanho/types';
 
 export const financeiroService = {
+    async corrigir(id: string, dados: CorrecaoFinanceiraInput): Promise<LancamentoFinanceiro> {
+        const resposta = await api.patch<LancamentoFinanceiro>(`v1/financeiro/lancamentos/${id}`, dados, { timeout: 15000 });
+        if (resposta.status !== 200 || resposta.data?.id !== id) throw new Error('Correção não confirmada pela API.');
+        return resposta.data;
+    },
+    async excluir(id: string, dados: { motivo: string; versao: number }): Promise<void> {
+        const resposta = await api.delete(`v1/financeiro/lancamentos/${id}`, { data: dados, timeout: 15000 });
+        if (resposta.status !== 204) throw new Error('Exclusão não confirmada pela API.');
+    },
+    async historico(id: string): Promise<EventoFinanceiro[]> {
+        return (await api.get<EventoFinanceiro[]>(`v1/financeiro/lancamentos/${id}/historico`, { timeout: 15000 })).data;
+    },
     async consultar(id: string): Promise<LancamentoFinanceiro> {
         return (await api.get<LancamentoFinanceiro>(`v1/financeiro/lancamentos/${id}`, { timeout: 15000 })).data;
     },

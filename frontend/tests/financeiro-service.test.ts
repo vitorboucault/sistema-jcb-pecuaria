@@ -92,3 +92,28 @@ describe('cadastro e seleção financeira', () => {
         expect(requisicoes[0].signal).toBe(controller.signal);
     });
 });
+
+it('@spec:AC-738 @spec:AC-740 usa PATCH diferencial e DELETE com body e JWT no cliente existente', async () => {
+    api.defaults.adapter = async (config) => {
+        requisicoes.push(config);
+        return { data: { id: 'registro' }, status: config.method === 'delete' ? 204 : 200, statusText: 'OK', headers: {}, config };
+    };
+    await financeiroService.corrigir('registro', { versao: 2, motivo: 'Ajuste', dataVencimento: null });
+    await financeiroService.excluir('registro', { versao: 3, motivo: 'Incorreto' });
+    expect(requisicoes[0].method).toBe('patch');
+    expect(JSON.parse(requisicoes[0].data as string)).toEqual({ versao: 2, motivo: 'Ajuste', dataVencimento: null });
+    expect(requisicoes[1].method).toBe('delete');
+    expect(JSON.parse(requisicoes[1].data as string)).toEqual({ versao: 3, motivo: 'Incorreto' });
+    expect(requisicoes.every(r => r.url === 'v1/financeiro/lancamentos/registro' && r.headers.Authorization === 'Bearer jwt-do-teste')).toBe(true);
+});
+it('@spec:AC-741 histórico usa somente GET e não depende da consulta de ativo', async () => {
+    api.defaults.adapter = async (config) => { requisicoes.push(config); return { data: [], status: 200, statusText: 'OK', headers: {}, config }; };
+    expect(await financeiroService.historico('excluido')).toEqual([]);
+    expect(requisicoes).toHaveLength(1); expect(requisicoes[0].method).toBe('get');
+    expect(requisicoes[0].url).toBe('v1/financeiro/lancamentos/excluido/historico');
+});
+it('@spec:AC-743 resposta inesperada não comprova mutação bem sucedida', async () => {
+    api.defaults.adapter = async (config) => ({ data: {}, status: 200, statusText: 'OK', headers: {}, config });
+    await expect(financeiroService.corrigir('id', { versao: 2, motivo: 'Ajuste', valor: 10 })).rejects.toThrow('não confirmada');
+    await expect(financeiroService.excluir('id', { versao: 2, motivo: 'Incorreto' })).rejects.toThrow('não confirmada');
+});
