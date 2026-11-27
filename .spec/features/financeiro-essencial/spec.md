@@ -498,7 +498,7 @@ GET `/api/v1/financeiro/lancamentos?pagina=0&tamanho=20&tipo=RECEITA&situacao=PE
 
 A rota protegida `/financeiro` aparece no menu. A página mantém uma única página de dados, substitui-a nas navegações, reinicia na página zero ao alterar filtros e cancela/descarta respostas anteriores. Data ISO é exibida sem conversão de fuso; categoria recebe rótulo em português e EFETIVADO vira Pago para despesa ou Recebido para receita. Há carregamento, vazio, erro e tentativa de recarregamento. Layout comum adapta a navegação a telas pequenas. Não há formulário, ações financeiras, indicadores, resumo ou histórico visual. FIN-005.2 entregará cadastro pela interface.
 
-Esta entrega não implementa o contrato final de período (ano/mes/baseData), categoria/centro, resumo, pendências ou recorrências. Os parâmetros disponíveis estão limitados aos quatro documentados acima. AC-710 e demais critérios amplos das próximas entregas continuam pendentes.
+A FIN-005.1 introduziu os quatro parâmetros acima. A FIN-004.1 acrescentou período e base temporal. A FIN-004.2 acrescentou categoria e centro de custo na API. Pendências, resumo e recorrências permanecem em entregas futuras.
 
 ## Contrato implementado FIN-005.2 — Cadastro pela interface
 
@@ -556,7 +556,7 @@ Rede/timeout/5xx preservam intenção somente em memória enquanto a página est
 
 Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
 
-Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. FIN-005.5 permanece futura e não antecipa recorrências/resumos dependentes de FIN-003/FIN-004.
+Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. A FIN-005.5 permanece futura. As interfaces sem recorrências seguem os contratos da FIN-004 e avançam após a FIN-004.5, independentemente da FIN-003.
 
 ## FIN-004.1 — Listagem de lançamentos por período
 
@@ -564,4 +564,18 @@ A consulta JWT em `GET /api/v1/financeiro/lancamentos` aceita `ano` de 1 a 9999,
 
 As consultas incluem os extremos e aceitam períodos futuros. Referência usa a data da transação e pode incluir pendentes. Efetivação usa a data de pagamento ou recebimento e inclui apenas efetivados. A consulta combina tipo e situação, exclui registros apagados logicamente e retorna página vazia para combinações válidas sem correspondência, como efetivação com situação pendente. Ordena pela data da base decrescente e pelo UUID crescente. Paginação e contagem ocorrem no banco. Consultar preserva registros, versões e histórico.
 
-A entrega cobre somente período, limites, tipo, situação e paginação em AC-710. Categoria e centro ficam para FIN-004.2. Os critérios AC-708 e AC-709 e o fechamento formal da T-703 permanecem pendentes.
+A entrega cobre somente período, limites, tipo, situação e paginação em AC-710. A FIN-004.2 complementa essa cobertura com categoria e centro. Os critérios AC-708 e AC-709 e o fechamento formal da T-703 permanecem pendentes.
+
+## FIN-004.2 — Filtrar lançamentos por categoria e centro de custo
+
+O GET autenticado `/api/v1/financeiro/lancamentos` aceita os filtros opcionais `categoria`, `tipoDeCusto` e `referenciaId` na listagem global e junto aos filtros temporais. Todos os filtros são combinados com AND. A categoria usa o nome de um valor dos enums de despesa ou receita. Seu tipo é inferido quando omitido. Se informado, o tipo deve ser compatível com a categoria.
+
+O tipo de centro aceita GERAL, ANIMAL, LOTE ou PASTO. O UUID canônico da referência exige ANIMAL, LOTE ou PASTO. Os três tipos específicos também podem ser consultados sem UUID. O filtro lê o centro gravado no lançamento, mesmo quando o cadastro pecuário já não está disponível. Origem operacional e centro são independentes.
+
+Parâmetros vazios, valores desconhecidos e combinações inválidas retornam 400. Consultas válidas sem correspondência retornam 200 com página vazia. O contrato de paginação, a ordenação e a exclusão lógica seguem a FIN-004.1. O frontend atual continua compatível.
+
+Exemplo de consulta:
+
+    GET /api/v1/financeiro/lancamentos?ano=2024&mes=2&baseData=REFERENCIA&tipo=DESPESA&situacao=PENDENTE&categoria=NUTRICAO&tipoDeCusto=LOTE
+
+A ordem autorizada é FIN-004.1 (período), FIN-004.2 (filtros avançados), FIN-004.3 (pendências e vencidos), FIN-004.4 (resumo), FIN-004.5 (validação integrada), FIN-005 (interfaces sem recorrências) e FIN-006 (homologação desse escopo). A FIN-003 permanece no backlog. Consultas, filtros, pendências e resumo usam os lançamentos já existentes, sem geração mensal prévia. A homologação desse escopo é distinta do fechamento integral da feature.

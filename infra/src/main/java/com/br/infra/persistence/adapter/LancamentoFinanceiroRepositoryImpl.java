@@ -41,13 +41,17 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
         var tipo = filtro.tipo() == null ? null : filtro.tipo().name();
         var situacao = filtro.situacao() == null ? null : filtro.situacao().name();
 
+        var categoria = filtro.categoria() == null ? null : ((Enum<?>) filtro.categoria()).name();
+        var tipoDeCusto = filtro.tipoDeCusto() == null ? null : filtro.tipoDeCusto().name();
+        var referenciaId = filtro.referenciaId();
+
         Page<DespesaEntity> resultado;
         if (periodo == null) {
-            resultado = repository.listarLancamentosAtivos(tipo, situacao, paginacao);
+            resultado = repository.listarLancamentosAtivos(tipo, situacao, categoria, tipoDeCusto, referenciaId, paginacao);
         } else if (porEfetivacao) {
-            resultado = repository.listarAtivosPorEfetivacao(periodo.inicio(), periodo.fim(), tipo, situacao, paginacao);
+            resultado = repository.listarAtivosPorEfetivacao(periodo.inicio(), periodo.fim(), tipo, situacao, categoria, tipoDeCusto, referenciaId, paginacao);
         } else {
-            resultado = repository.listarAtivosPorReferencia(periodo.inicio(), periodo.fim(), tipo, situacao, paginacao);
+            resultado = repository.listarAtivosPorReferencia(periodo.inicio(), periodo.fim(), tipo, situacao, categoria, tipoDeCusto, referenciaId, paginacao);
         }
         return new Pagina<>(resultado.getContent().stream().map(mapper::toDomain).toList(),
                 resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(), resultado.getTotalPages());

@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.br.core.domain.enums.TipoLancamentoFinanceiro;
 import com.br.core.domain.enums.BaseDataFinanceira;
+import com.br.core.domain.enums.TipoDeCusto;
 import com.br.core.domain.enums.SituacaoFinanceira;
 import com.br.core.domain.model.Pagina;
 import com.br.usecase.financeiro.ListarLancamentosFinanceirosUseCase;
@@ -73,11 +74,15 @@ public class FinanceiroController {
             @RequestParam(required = false) SituacaoFinanceira situacao,
             @RequestParam(required = false) String ano,
             @RequestParam(required = false) String mes,
-            @RequestParam(required = false) String baseData) {
+            @RequestParam(required = false) String baseData,
+            @RequestParam(required = false) String categoria,
+            @RequestParam(required = false) String tipoDeCusto,
+            @RequestParam(required = false) String referenciaId) {
         Integer anoConsulta = inteiroOpcional(ano, "ano");
         Integer mesConsulta = inteiroOpcional(mes, "mês");
         BaseDataFinanceira baseConsulta = baseDataOpcional(baseData);
-        var resultado = listar.executar(pagina, tamanho, tipo, situacao, anoConsulta, mesConsulta, baseConsulta);
+        var resultado = listar.executar(pagina, tamanho, tipo, situacao, anoConsulta, mesConsulta, baseConsulta,
+                categoria, tipoDeCustoOpcional(tipoDeCusto), referenciaOpcional(referenciaId));
         return ResponseEntity.ok(new Pagina<>(resultado.conteudo().stream()
                 .map(LancamentoFinanceiroResponse::from).toList(), resultado.numeroPagina(),
                 resultado.tamanhoPagina(), resultado.totalElementos(), resultado.totalPaginas()));
@@ -98,6 +103,27 @@ public class FinanceiroController {
             return BaseDataFinanceira.valueOf(valor);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Base temporal inválida. Use REFERENCIA ou EFETIVACAO.");
+        }
+    }
+
+    private static TipoDeCusto tipoDeCustoOpcional(String valor) {
+        if (valor == null) return null;
+        try {
+            return TipoDeCusto.valueOf(valor);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Tipo de centro de custo inválido.");
+        }
+    }
+
+    private static UUID referenciaOpcional(String valor) {
+        if (valor == null) return null;
+        try {
+            var uuid = UUID.fromString(valor);
+            // O parser Java também aceita alguns grupos abreviados.
+            if (!uuid.toString().equalsIgnoreCase(valor)) throw new IllegalArgumentException();
+            return uuid;
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("UUID da referência do centro de custo inválido.");
         }
     }
 

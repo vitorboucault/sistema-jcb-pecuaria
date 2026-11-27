@@ -4,7 +4,7 @@
 
 Premissa atual confirmada pelo usuário: o financeiro começa do zero, sem registros antigos.
 
-FIN-001 é documental. FIN-002 será executada incrementalmente; FIN-002.1 (domínio), FIN-002.2 (persistência) e FIN-002.3 (cadastro/consulta por UUID e validação dos centros) estão autorizadas nas entregas incrementais. FIN-002.4 (confirmação integral) e FIN-002.5 (correções/auditoria/idempotência) estão autorizadas. FIN-002.5 está implementada no backend; FIN-003–FIN-006 permanecem planejamento. As tarefas permanecem pendentes no motor até as provas integrais aplicáveis; o registro documental de FIN-001 não simula PASS funcional. IDs SDD globais são distintos dos códigos das entregas.
+FIN-001 é documental. FIN-002 será executada incrementalmente; FIN-002.1 (domínio), FIN-002.2 (persistência) e FIN-002.3 (cadastro/consulta por UUID e validação dos centros) estão autorizadas nas entregas incrementais. FIN-002.4 (confirmação integral) e FIN-002.5 (correções/auditoria/idempotência) estão autorizadas. FIN-002.5 está implementada no backend. FIN-004 e FIN-005 avançam incrementalmente, FIN-003 está adiada e FIN-006 permanece planejada. As tarefas permanecem pendentes no motor até as provas integrais aplicáveis; o registro documental de FIN-001 não simula PASS funcional. IDs SDD globais são distintos dos códigos das entregas.
 
 ## T-700 — FIN-001 — Especificação e modelagem [pendente]
 - Refs: US-700, US-701, US-702, US-703, US-704, US-705
@@ -35,13 +35,13 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-703 — FIN-004 — Consultas, filtros e resumo financeiro [pendente]
 - Refs: AC-708, AC-709, AC-710, AC-712, AC-713
-- Arquivos: .spec/features/financeiro-essencial/spec.md, application/src/main/java/com/br/application/rest/FinanceiroController.java, core/src/main/java/com/br/core/domain/repository/LancamentoFinanceiroRepository.java, docs/product/financeiro.md, infra/src/main/java/com/br/infra/persistence/adapter/LancamentoFinanceiroRepositoryImpl.java, infra/src/main/java/com/br/infra/persistence/repository/SpringDataDespesaRepository.java, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpTest.java, usecase/src/main/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCase.java, usecase/src/test/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCaseTest.java, core/src/main/java/com/br/core/domain/enums/BaseDataFinanceira.java, core/src/main/java/com/br/core/domain/model/FiltroLancamentoFinanceiro.java, core/src/main/java/com/br/core/domain/model/PeriodoFinanceiro.java, core/src/test/java/com/br/core/domain/model/PeriodoFinanceiroTest.java, docs/exec-plans/fin-004-1-consultas-periodo.md
+- Arquivos: .spec/features/financeiro-essencial/spec.md, application/src/main/java/com/br/application/rest/FinanceiroController.java, core/src/main/java/com/br/core/domain/repository/LancamentoFinanceiroRepository.java, docs/product/financeiro.md, infra/src/main/java/com/br/infra/persistence/adapter/LancamentoFinanceiroRepositoryImpl.java, infra/src/main/java/com/br/infra/persistence/repository/SpringDataDespesaRepository.java, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpTest.java, usecase/src/main/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCase.java, usecase/src/test/java/com/br/usecase/financeiro/ListarLancamentosFinanceirosUseCaseTest.java, core/src/main/java/com/br/core/domain/enums/BaseDataFinanceira.java, core/src/main/java/com/br/core/domain/model/FiltroLancamentoFinanceiro.java, core/src/main/java/com/br/core/domain/model/PeriodoFinanceiro.java, core/src/test/java/com/br/core/domain/model/PeriodoFinanceiroTest.java, docs/exec-plans/fin-004-1-consultas-periodo.md, docs/exec-plans/fin-004-2-filtros-avancados.md
 - Notas: Depende de FIN-002 e reutiliza a listagem FIN-005.1. FIN-003 foi adiada e a geração mensal deixa de ser pré-requisito da FIN-004. Implementar consultas por referência/efetivação, pendências globais, vencidos e resumo. Testar mudança de mês/ano, intervalo inclusivo, valores zero, exclusão, paginação e isolamento de receitas nos indicadores. Aplicar calendário America/Bahia confirmado em ASM-700 às consultas futuras que dependam da data de hoje.
 
 ## T-704 — FIN-005 — Frontend do Financeiro Essencial [pendente]
 - Refs: AC-700, AC-703, AC-705, AC-708, AC-709, AC-710, AC-711, AC-712, AC-715
 - Arquivos: frontend/src/routes.tsx
-- Notas: Depende de FIN-002–FIN-004. Criar feature financeira com tipos estritos e cliente compartilhado; formulários, recorrências, geração antes de leitura, filtros, resumo e histórico. Pago/Recebido e motivo de correção/exclusão. Testar componentes/serviço, reenvio, falha de geração e ausência de edição pecuária. Mapear novos arquivos antes de executar.
+- Notas: O frontend sem recorrências depende da FIN-002 e dos contratos aplicáveis da FIN-004. Após FIN-004.5, concluir as interfaces não recorrentes, incluindo filtros, pendências e resumo. A FIN-003 está adiada. As interfaces específicas de recorrência ficam no backlog, e os critérios e testes de geração mensal aguardam a FIN-003. As consultas e interfaces sem recorrências não exigem geração mensal prévia.
 
 ## T-706 — FIN-005.1 — Estrutura e listagem financeira [em-andamento]
 - Refs: AC-716, AC-717, AC-718, AC-719, AC-720, AC-721
@@ -51,11 +51,24 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 ## T-705 — FIN-006 — Testes integrados, documentação e fechamento da sprint [pendente]
 - Refs: AC-700, AC-701, AC-702, AC-703, AC-704, AC-705, AC-706, AC-707, AC-708, AC-709, AC-710, AC-711, AC-712, AC-713, AC-714, AC-715
 - Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md
-- Notas: Depende de FIN-002–FIN-005. Exercitar HTTP autenticado e persistência real, inicialização de banco vazio, atomicidade e concorrência, compras e ausência de efeitos na aquisição histórica/venda atual. Executar check-backend, check-frontend, check-all, diff --check, verify e audit --ci. Documentar evidência por critério; só fechar implementação com provas. Não implementar a sprint Vendas.
+- Notas: Homologa o escopo sem recorrências após a FIN-004.5 e as interfaces não recorrentes da FIN-005, sobre a FIN-002. O fechamento integral da feature ainda depende das entregas e provas de recorrências. Exercitar HTTP autenticado e persistência real, inicialização de banco vazio, atomicidade e concorrência, compras e ausência de efeitos na aquisição histórica/venda atual. Executar check-backend, check-frontend, check-all, diff --check, verify e audit --ci. Documentar evidência por critério; só fechar implementação com provas. Não implementar a sprint Vendas.
 
 ## Sequência e riscos
 
 FIN-002 e FIN-006 devem incluir regressão de `ExcluirAnimalUseCase`: exclusão permitida de animal com despesa inicial preserva a linha financeira excluída logicamente e auditada, sem deixar a despesa nos indicadores. Validar o centro no cadastro/alteração, preservando referências históricas a animais posteriormente excluídos.
+
+O roadmap segue FIN-004.1 (período), FIN-004.2 (filtros avançados), FIN-004.3 (pendências e vencidos), FIN-004.4 (resumo), FIN-004.5 (validação integrada), FIN-005 (interfaces sem recorrências) e FIN-006 (homologação desse escopo). A FIN-003 permanece no backlog.
+
+### Gate documental das tarefas financeiras
+
+Desde a FIN-004.2, concluir funcionalmente exige atender e registrar este checklist para a tarefa em execução. Corrigir divergências relevantes na própria tarefa.
+
+- [ ] A SPEC descreve o comportamento implementado e o contrato HTTP vigente.
+- [ ] As tarefas registram o estado real e as dependências autorizadas.
+- [ ] A documentação de produto distingue o que está disponível e o que permanece planejado.
+- [ ] O plano de execução registra decisões e resultados efetivos.
+- [ ] As limitações de prova SDD estão registradas.
+- [ ] Os documentos estão consistentes entre si.
 
 ## Entregas e validação atual
 
@@ -125,7 +138,7 @@ FIN-002 e FIN-006 devem incluir regressão de `ExcluirAnimalUseCase`: exclusão 
 - Confirmações exigem versão, preservando retorno sem escrita quando mesma data já efetivada, mesmo com versão anterior. Mantido PESSIMISTIC_WRITE e acrescentado @Version. Histórico registra ação, autor autenticado ou INTERNO:SISTEMA, instante UTC, motivo e antes/depois.
 - Despesas excluídas ficam fora de listas, paginação, filtros e somas. Exclusão de animal preserva despesa e origem com motivo contextual. Compras e vendas mantêm seu comportamento; venda não gera receita automática.
 - Regressões anotadas AC-702/704/711/713/714/715 cobrem domínio, Mockito, MockMvc com JWT e PostgreSQL real, incluindo concorrência, rollback, proteção de campos e preservação do Rebanho.
-- T-701/FIN-002 permanece pendente no motor SDD até prova integral dos critérios amplos, que também incluem apresentação e demais entregas da feature. Conclusão incremental da FIN-002.5 não declara FIN-003–FIN-006 concluídas. Sem commit, PR ou merge.
+- T-701/FIN-002 permanece pendente no motor SDD até prova integral dos critérios amplos, que também incluem apresentação e demais entregas da feature. Naquele marco, a conclusão incremental da FIN-002.5 não implicava a conclusão das demais entregas. Sem commit, PR ou merge.
 
 ### Resultados finais FIN-002.5 — 2026-11-03
 
@@ -135,7 +148,7 @@ FIN-002 e FIN-006 devem incluir regressão de `ExcluirAnimalUseCase`: exclusão 
 - `./scripts/check-all.sh`: código 0. Evidência local `/tmp/fin25-all-final.log`; scripts individuais `/tmp/fin25-backend-final.log` e `/tmp/fin25-postgres-final.log`. Logs são temporários e não entram no Git.
 - `git diff --check`: passou; novos arquivos também conferidos. V1–V12 sem alterações.
 - `onp-spec audit --ci`: código 1, **188 erros e 94 avisos globais**, com critérios financeiros de recorrências/resumos ainda sem testes, critérios parciais sem prova integral e código anterior de outros módulos sem rastreabilidade. As classes novas desta etapa estão mapeadas em T-701. A auditoria da feature inteira continua pendente; não foi produzido PASS por exit code global para critérios que também exigem UI/funcionalidades futuras.
-- Backend incremental entregue; gate SDD global permanece bloqueador do fechamento integral da feature. Não há bloqueio funcional identificado nos testes desta etapa. FIN-003–FIN-006 fora do escopo.
+- Backend incremental entregue; gate SDD global permanece bloqueador do fechamento integral da feature. Não há bloqueio funcional identificado nos testes desta etapa. FIN-003–FIN-006 estavam fora do escopo daquela etapa.
 
 ## FIN-005.1 — Estrutura e listagem implementadas — 2026-11-13
 
@@ -256,3 +269,9 @@ Validação de 2026-11-27. Frontend aprovado com 175 testes (+5), lint e build. 
 Consulta anual ou mensal por referência ou efetivação sobre lançamentos existentes. As provas de limite, paginação e filtros atuais representam cobertura parcial de AC-710. A T-703 permanece pendente. Categoria e centro ficam para FIN-004.2. AC-708 e AC-709 seguem para as próximas etapas. Consulte o [plano de execução](../../../docs/exec-plans/fin-004-1-consultas-periodo.md) para os arquivos e as evidências.
 
 Validação incremental aprovada com 481 testes backend, 175 frontend, 143 PostgreSQL e código 0 no harness completo e no diff. A auditoria SDD retornou código 1 com 216 erros e 94 avisos, iguais ao baseline.
+
+### T-703 — Incremento FIN-004.2
+
+Filtros de categoria e centro de custo na listagem global, por referência e por efetivação. Os testes HTTP da FIN-004.1 e FIN-004.2, compartilhados com PostgreSQL, cobrem o contrato original de AC-710. AC-713 é tratado como regressão de isolamento nas consultas legadas nesta etapa. T-703 permanece pendente. O [plano da FIN-004.2](../../../docs/exec-plans/fin-004-2-filtros-avancados.md) registra o contrato, as evidências e o gate documental desta entrega.
+
+Validação da FIN-004.2 aprovada com 511 testes backend, 175 frontend, 163 PostgreSQL, lint e build. O harness completo e o diff retornaram 0. O gate documental desta entrega foi atendido. O audit retornou 1, com 216 erros e 94 avisos, iguais ao baseline. O motor encontrou os testes de AC-710 e ainda acusa ausência de prova formal. AC-713 segue como evidência de regressão.

@@ -26,30 +26,42 @@ public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity
             WHERE d.excluidoEm IS NULL
               AND (:tipo IS NULL OR d.tipo = :tipo)
               AND (:situacao IS NULL OR d.situacao = :situacao)
+              AND (:categoria IS NULL OR d.categoria = :categoria)
+              AND (:tipoDeCusto IS NULL OR d.tipoCentroCusto = :tipoDeCusto)
+              AND (:referenciaId IS NULL OR d.centroCustoId = :referenciaId)
             """)
-    Page<DespesaEntity> listarLancamentosAtivos(@Param("tipo") String tipo,
-            @Param("situacao") String situacao, Pageable pageable);
+    Page<DespesaEntity> listarLancamentosAtivos(@Param("tipo") String tipo, @Param("situacao") String situacao,
+            @Param("categoria") String categoria, @Param("tipoDeCusto") String tipoDeCusto,
+            @Param("referenciaId") UUID referenciaId, Pageable pageable);
 
     @Query("""
             SELECT d FROM DespesaEntity d
             WHERE d.excluidoEm IS NULL
-              AND d.dataTransacao BETWEEN :inicio AND :fim
               AND (:tipo IS NULL OR d.tipo = :tipo)
               AND (:situacao IS NULL OR d.situacao = :situacao)
+              AND (:categoria IS NULL OR d.categoria = :categoria)
+              AND (:tipoDeCusto IS NULL OR d.tipoCentroCusto = :tipoDeCusto)
+              AND (:referenciaId IS NULL OR d.centroCustoId = :referenciaId)
+              AND d.dataTransacao BETWEEN :inicio AND :fim
             """)
     Page<DespesaEntity> listarAtivosPorReferencia(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
-            @Param("tipo") String tipo, @Param("situacao") String situacao, Pageable pageable);
+            @Param("tipo") String tipo, @Param("situacao") String situacao, @Param("categoria") String categoria,
+            @Param("tipoDeCusto") String tipoDeCusto, @Param("referenciaId") UUID referenciaId, Pageable pageable);
 
     @Query("""
             SELECT d FROM DespesaEntity d
             WHERE d.excluidoEm IS NULL
-              AND d.dataEfetivacao BETWEEN :inicio AND :fim
-              AND d.situacao = 'EFETIVADO'
               AND (:tipo IS NULL OR d.tipo = :tipo)
               AND (:situacao IS NULL OR d.situacao = :situacao)
+              AND (:categoria IS NULL OR d.categoria = :categoria)
+              AND (:tipoDeCusto IS NULL OR d.tipoCentroCusto = :tipoDeCusto)
+              AND (:referenciaId IS NULL OR d.centroCustoId = :referenciaId)
+              AND d.dataEfetivacao BETWEEN :inicio AND :fim
+              AND d.situacao = 'EFETIVADO'
             """)
     Page<DespesaEntity> listarAtivosPorEfetivacao(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
-            @Param("tipo") String tipo, @Param("situacao") String situacao, Pageable pageable);
+            @Param("tipo") String tipo, @Param("situacao") String situacao, @Param("categoria") String categoria,
+            @Param("tipoDeCusto") String tipoDeCusto, @Param("referenciaId") UUID referenciaId, Pageable pageable);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")

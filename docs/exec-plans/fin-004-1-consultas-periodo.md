@@ -53,3 +53,7 @@ O Docker Desktop 29.8.0 respondeu fora do sandbox. A execução PostgreSQL apont
 | `onp-spec.mjs audit --ci` | 1 | 216 erros e 94 avisos | 216 erros e 94 avisos |
 
 Backend e PostgreSQL tiveram zero falhas, erros ou testes ignorados. O motor ainda registra AC-710 sem teste integral. Os testes parciais identificam FIN-004.1 e AC-710 nos títulos e não usam a marcação de prova integral. A FIN-004.1 pode seguir para revisão como incremento validado. T-703 permanece pendente.
+
+## Atualização após a FIN-004.2
+
+As evidências acima registram a entrega anterior. Categoria e centro de custo foram acrescentados na FIN-004.2. A FIN-003 continua adiada e a FIN-004 consulta os lançamentos disponíveis sem geração prévia. O roteiro e o contrato vigente estão no [plano da FIN-004.2](fin-004-2-filtros-avancados.md).

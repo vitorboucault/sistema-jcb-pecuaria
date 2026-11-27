@@ -2,13 +2,13 @@
 
 ## Situação atual e proposta
 
-O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. FIN-005.1 acrescenta a página Financeiro com listagem, filtros por tipo/situação e paginação. FIN-005.2 acrescenta cadastro manual pela interface. FIN-005.3 confirma pagamentos/recebimentos e recupera tentativas; FIN-005.4 acrescenta correção, exclusão lógica e histórico pela interface. Recorrências, resumo de caixa e consultas avançadas permanecem nas próximas entregas.
+O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. FIN-005.1 acrescenta a página Financeiro com listagem, filtros por tipo/situação e paginação. FIN-005.2 acrescenta cadastro manual pela interface. FIN-005.3 confirma pagamentos/recebimentos e recupera tentativas; FIN-005.4 acrescenta correção, exclusão lógica e histórico pela interface. A API oferece consultas por período desde a FIN-004.1 e filtros de categoria e centro desde a FIN-004.2. Pendências, vencidos e resumo de caixa seguem no roadmap. Recorrências permanecem no backlog.
 
 A [especificação](../../.spec/features/financeiro-essencial/spec.md) concentra critérios verificáveis, DER, contratos e estratégia de evolução. As [tarefas](../../.spec/features/financeiro-essencial/tasks.md) definem as entregas seguintes.
 
 ## Operações do produtor
 
-- Contas fixas: cadastrar salário do vaqueiro, energia, internet ou água como despesa mensal. Gerar os meses ao abrir o período, sem agendador. Cada lançamento é independente; corrigir ou pagar um mês não altera os outros.
+- Contas fixas (FIN-003, backlog): cadastrar salário do vaqueiro, energia, internet ou água como despesa mensal. A geração de competências será explícita e sem agendador. Cada lançamento é independente; corrigir ou pagar um mês não altera os outros.
 - Despesas avulsas: informar descrição, valor positivo, categoria, referência e vencimento opcional para sal, medicamentos, combustível, manutenção e serviços.
 - Receitas: registrar manualmente venda de animais, leite, produtos, serviços ou outras receitas enquanto não houver integração.
 
@@ -24,9 +24,9 @@ Resultado do período = receitas recebidas − despesas pagas. Não é saldo ban
 
 ## Correções e proteção contra duplicidade
 
-Correções e exclusões exigem motivo e preservam autor, instante e antes/depois. Exclusão é lógica e retira o lançamento dos totais. Reenvios de cadastro, confirmações repetidas e geração concorrente não duplicam operações. Despesas recorrentes excluídas não reaparecem em uma nova geração.
+Correções e exclusões exigem motivo e preservam autor, instante e antes/depois. Exclusão é lógica e retira o lançamento dos totais. Reenvios de cadastro e confirmações repetidas seguem seus contratos de idempotência. Para a futura FIN-003, a geração concorrente deverá evitar duplicação e a geração posterior deverá respeitar a exclusão de despesas recorrentes.
 
-O histórico ficará na própria linha em JSONB, conforme decisão da FIN-001. O calendário de vencimento seguirá America/Bahia. A geração mensal pertence à FIN-003, que foi adiada. A consulta por mês ou ano da FIN-004 usa os lançamentos existentes.
+O histórico fica na própria linha em JSONB, conforme decisão da FIN-001. O calendário de vencimento seguirá America/Bahia. A geração mensal pertence à FIN-003, que foi adiada. A consulta por mês ou ano da FIN-004 usa os lançamentos existentes.
 
 O financeiro começa do zero, sem registros antigos. Todos os lançamentos exigem descrição e situação; PENDENTE não tem data efetiva e EFETIVADO exige a data real do pagamento ou recebimento. Não há marcador ou classificação especial de legado financeiro.
 
@@ -44,7 +44,7 @@ Vendas múltiplas e integração automática pertencem à sprint Vendas. Também
 
 POST `/api/v1/financeiro/lancamentos` cadastra receita/despesa e retorna 201 com Location, UUID gerado e dados normalizados. GET `/api/v1/financeiro/lancamentos/{id}` retorna 200 ou 404; payload/UUID inválido retorna 400. Ambos exigem JWT válido. O cliente informa os atributos básicos do domínio, sem definir UUID ou origem operacional. O cadastro aceita PENDENTE ou EFETIVADO com data efetiva válida; centros ANIMAL, LOTE e PASTO precisam existir e GERAL não recebe referência.
 
-O cadastro ainda não é idempotente: cada POST válido cria um lançamento. `chaveOperacao` e proteção contra reenvios são requisitos da FIN-002.5. A descrição de proteção contra duplicidade acima representa o contrato final, ainda planejado. Nesta etapa não há edição, exclusão, confirmação posterior, listagem, resumo ou recorrência.
+Na FIN-002.3, cada POST válido criava um lançamento. A FIN-002.5 acrescentou `chaveOperacao`, idempotência, edição e exclusão lógica. Para o contrato vigente, consulte as seções das entregas posteriores.
 
 ## Confirmação disponível na FIN-002.4
 
@@ -137,7 +137,7 @@ Rede/timeout/5xx preservam intenção somente em memória enquanto a página est
 
 Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
 
-Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. FIN-005.5 permanece futura e não antecipa recorrências/resumos dependentes de FIN-003/FIN-004.
+Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. A FIN-005.5 permanece futura. As interfaces sem recorrências seguem os contratos da FIN-004 e avançam após a FIN-004.5, independentemente da FIN-003.
 
 ### Recuperação de correção com investigação incompleta — FIN-005.4
 
@@ -151,4 +151,18 @@ A listagem autenticada aceita `ano` (1 a 9999) e, opcionalmente, `mes` (1 a 12).
 
 Por exemplo, `GET /api/v1/financeiro/lancamentos?ano=2027&mes=1&baseData=EFETIVACAO&tipo=DESPESA` lista despesas pagas em janeiro. Tipo e situação podem ser combinados. Efetivação com situação pendente retorna página vazia. Lançamentos excluídos permanecem acessíveis pelo histórico. A lista ordena pela data selecionada da mais recente à mais antiga, com UUID crescente em caso de empate.
 
-A FIN-003 foi adiada. A FIN-004 consulta os lançamentos existentes e pode avançar independentemente da geração mensal. Categoria e centro de custo serão acrescentados na FIN-004.2.
+A FIN-003 foi adiada. A FIN-004 consulta os lançamentos existentes e pode avançar independentemente da geração mensal. Categoria e centro de custo estão disponíveis na API desde a FIN-004.2.
+
+## FIN-004.2 — Filtrar lançamentos por categoria e centro de custo
+
+O GET autenticado `/api/v1/financeiro/lancamentos` aceita os filtros opcionais `categoria`, `tipoDeCusto` e `referenciaId` na listagem global e junto aos filtros temporais. Todos os filtros são combinados com AND. A categoria usa o nome de um valor dos enums de despesa ou receita. Seu tipo é inferido quando omitido. Se informado, o tipo deve ser compatível com a categoria.
+
+O tipo de centro aceita GERAL, ANIMAL, LOTE ou PASTO. O UUID canônico da referência exige ANIMAL, LOTE ou PASTO. Os três tipos específicos também podem ser consultados sem UUID. O filtro lê o centro gravado no lançamento, mesmo quando o cadastro pecuário já não está disponível. Origem operacional e centro são independentes.
+
+Parâmetros vazios, valores desconhecidos e combinações inválidas retornam 400. Consultas válidas sem correspondência retornam 200 com página vazia. O contrato de paginação, a ordenação e a exclusão lógica seguem a FIN-004.1. O frontend atual continua compatível.
+
+Exemplo de consulta:
+
+    GET /api/v1/financeiro/lancamentos?ano=2024&mes=2&baseData=REFERENCIA&tipo=DESPESA&situacao=PENDENTE&categoria=NUTRICAO&tipoDeCusto=LOTE
+
+A ordem autorizada é FIN-004.1 (período), FIN-004.2 (filtros avançados), FIN-004.3 (pendências e vencidos), FIN-004.4 (resumo), FIN-004.5 (validação integrada), FIN-005 (interfaces sem recorrências) e FIN-006 (homologação desse escopo). A FIN-003 permanece no backlog. Consultas, filtros, pendências e resumo usam os lançamentos já existentes, sem geração mensal prévia. A homologação desse escopo é distinta do fechamento integral da feature.

@@ -700,7 +700,7 @@ public class FinanceiroHttpTest {
     }
 
     @Test
-    @DisplayName("FIN-004.1 (AC-710 parcial): referência e efetivação em exercícios diferentes")
+    @DisplayName("@spec:AC-710 FIN-004.1: referência e efetivação em exercícios diferentes")
     void consultaPorReferenciaOuEfetivacao() throws Exception {
         var despesa = inserirLancamentoTemporal(1, "DESPESA", "2022-12-01", "2023-01-05");
         var receita = inserirLancamentoTemporal(2, "RECEITA", "2023-01-07", null);
@@ -736,7 +736,7 @@ public class FinanceiroHttpTest {
 
     @ParameterizedTest
     @CsvSource({"REFERENCIA,1,2,3", "EFETIVACAO,2,3,1"})
-    @DisplayName("FIN-004.1 (AC-710 parcial): limites inclusivos e paginação estável pela base selecionada")
+    @DisplayName("@spec:AC-710 FIN-004.1: limites inclusivos e paginação estável pela base selecionada")
     void paginaLimitesDeFevereiroBissexto(String base, int primeiro, int segundo, int terceiro) throws Exception {
         var ids = java.util.List.of(
                 inserirLancamentoTemporal(1, "DESPESA", "2024-02-29", "2024-02-01"),
@@ -761,7 +761,7 @@ public class FinanceiroHttpTest {
     @ParameterizedTest
     @CsvSource({",1,", ",,REFERENCIA", ",,EFETIVACAO", "0,,", "10000,,", "-1,,", "abc,,", "2147483648,,",
             "2028,0,", "2028,13,", "2028,-1,", "2028,abc,", "2028,,VENCIMENTO", "'',,", "2028,'',", "2028,,''"})
-    @DisplayName("FIN-004.1 (AC-710 parcial): rejeita parâmetros temporais inválidos")
+    @DisplayName("@spec:AC-710 FIN-004.1: rejeita parâmetros temporais inválidos")
     void rejeitaParametrosTemporais(String ano, String mes, String base) throws Exception {
         var consulta = consultaTemporal();
         if (ano != null) consulta.param("ano", ano);
@@ -774,6 +774,124 @@ public class FinanceiroHttpTest {
     void exigeJwtParaConsultaTemporal() throws Exception {
         mvc.perform(get(URL).param("ano", "2028").param("baseData", "EFETIVACAO"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("@spec:AC-710 Categorias de despesa e receita na listagem global")
+    void filtraCategoriasSemPeriodo() throws Exception {
+        var despesa = inserirLancamentoComCentro(1, "DESPESA", "NUTRICAO", "GERAL", null, "2024-02-01", null);
+        var receita = inserirLancamentoComCentro(2, "RECEITA", "VENDA_LEITE", "GERAL", null, "2024-02-29", "2024-02-29");
+        mvc.perform(consultaTemporal().param("categoria", "NUTRICAO"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(1))
+                .andExpect(jsonPath("$.conteudo[0].id").value(despesa.toString()));
+        mvc.perform(consultaTemporal().param("categoria", "VENDA_LEITE").param("tipo", "RECEITA"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(1))
+                .andExpect(jsonPath("$.conteudo[0].id").value(receita.toString()));
+        mvc.perform(consultaTemporal().param("categoria", "PASTAGEM"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(0))
+                .andExpect(jsonPath("$.totalPaginas").value(0)).andExpect(jsonPath("$.conteudo").isEmpty());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"GERAL,1", "ANIMAL,2", "LOTE,3", "PASTO,4"})
+    @DisplayName("@spec:AC-710 Centros de custo e referências históricas de naturezas distintas")
+    void filtraCentroNaListagemGlobal(String tipoDeCusto, int numero) throws Exception {
+        var referencia = UUID.fromString("abcdef01-0000-0000-0000-000000000001");
+        inserirLancamentoComCentro(1, "DESPESA", "NUTRICAO", "GERAL", null, "2024-02-01", null);
+        inserirLancamentoComCentro(2, "DESPESA", "NUTRICAO", "ANIMAL", referencia, "2024-02-01", null);
+        inserirLancamentoComCentro(3, "DESPESA", "NUTRICAO", "LOTE", referencia, "2024-02-01", null);
+        inserirLancamentoComCentro(4, "DESPESA", "NUTRICAO", "PASTO", referencia, "2024-02-01", null);
+        jdbc.update("update transacao_financeira set origem_tipo='COMPRA_ANIMAL', origem_id=? where id=?",
+                referencia, new UUID(0, 1));
+        boolean geral = tipoDeCusto.equals("GERAL");
+        if (!geral) {
+            inserirLancamentoComCentro(5, "DESPESA", "NUTRICAO", tipoDeCusto, new UUID(9, 9), "2024-02-01", null);
+        }
+        var tipo = consultaTemporal().param("tipoDeCusto", tipoDeCusto);
+        mvc.perform(tipo).andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(geral ? 1 : 2))
+                .andExpect(jsonPath("$.conteudo[0].id").value(new UUID(0, numero).toString()));
+        if (!geral) {
+            mvc.perform(consultaTemporal().param("tipoDeCusto", tipoDeCusto)
+                            .param("referenciaId", referencia.toString().toUpperCase(java.util.Locale.ROOT)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(1))
+                    .andExpect(jsonPath("$.conteudo[0].id").value(new UUID(0, numero).toString()));
+            mvc.perform(consultaTemporal().param("tipoDeCusto", tipoDeCusto).param("referenciaId", new UUID(8, 8).toString()))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(0))
+                    .andExpect(jsonPath("$.totalPaginas").value(0));
+        }
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REFERENCIA", "EFETIVACAO"})
+    @DisplayName("@spec:AC-710 Combina critérios, pagina por data e UUID e preserva o estado financeiro")
+    void combinaFiltrosPaginados(String base) throws Exception {
+        var centro = new UUID(1, 1);
+        boolean efetivacao = base.equals("EFETIVACAO");
+        String ref = efetivacao ? "2024-01-31" : "2024-02-29";
+        String efetiva = efetivacao ? "2024-02-29" : "2024-03-01";
+        var primeiro = inserirLancamentoComCentro(1, "DESPESA", "NUTRICAO", "LOTE", centro, ref, efetiva);
+        var segundo = inserirLancamentoComCentro(2, "DESPESA", "NUTRICAO", "LOTE", centro, ref, efetiva);
+        var terceiro = inserirLancamentoComCentro(3, "DESPESA", "NUTRICAO", "LOTE", centro,
+                efetivacao ? ref : "2024-02-01", efetivacao ? "2024-02-01" : efetiva);
+        inserirLancamentoComCentro(4, "DESPESA", "SANIDADE", "LOTE", centro, ref, efetiva);
+        inserirLancamentoComCentro(5, "DESPESA", "NUTRICAO", "ANIMAL", centro, ref, efetiva);
+        inserirLancamentoComCentro(6, "DESPESA", "NUTRICAO", "LOTE", new UUID(1, 2), ref, efetiva);
+        inserirLancamentoComCentro(7, "DESPESA", "NUTRICAO", "LOTE", centro, ref, null);
+        inserirLancamentoComCentro(8, "DESPESA", "NUTRICAO", "LOTE", centro, "2024-01-31", "2024-03-01");
+        inserirLancamentoComCentro(9, "RECEITA", "VENDA_LEITE", "LOTE", centro, ref, efetiva);
+        var excluido = inserirLancamentoComCentro(10, "DESPESA", "NUTRICAO", "LOTE", centro, ref, efetiva);
+        jdbc.update("update transacao_financeira set excluido_em=current_timestamp, versao=2 where id=?", excluido);
+        var antes = estadoDaListagemTemporal();
+        var ids = java.util.List.of(primeiro, segundo, terceiro);
+
+        for (int pagina = 0; pagina < ids.size(); pagina++) {
+            var consulta = consultaTemporal().param("ano", "2024").param("mes", "2").param("baseData", base)
+                    .param("tipo", "DESPESA").param("situacao", "EFETIVADO").param("categoria", "NUTRICAO")
+                    .param("tipoDeCusto", "LOTE").param("referenciaId", centro.toString())
+                    .param("pagina", Integer.toString(pagina)).param("tamanho", "1");
+            mvc.perform(consulta).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.numeroPagina").value(pagina))
+                    .andExpect(jsonPath("$.totalElementos").value(3)).andExpect(jsonPath("$.totalPaginas").value(3))
+                    .andExpect(jsonPath("$.conteudo.length()").value(1))
+                    .andExpect(jsonPath("$.conteudo[0].id").value(ids.get(pagina).toString()));
+        }
+        mvc.perform(consultaTemporal().param("ano", "2024").param("mes", "2")
+                        .param("baseData", "EFETIVACAO").param("categoria", "NUTRICAO").param("situacao", "PENDENTE"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.totalElementos").value(0))
+                .andExpect(jsonPath("$.totalPaginas").value(0)).andExpect(jsonPath("$.conteudo").isEmpty());
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"INEXISTENTE,,,", "'',,,", "'   ',,,", "NUTRICAO,RECEITA,,", "VENDA_LEITE,DESPESA,,",
+            ",,OUTRO,", ",,'',", ",,ANIMAL,abc", ",,ANIMAL,''", ",,ANIMAL,1-1-1-1-1",
+            ",,,10000000-0000-0000-0000-000000000001", ",,GERAL,10000000-0000-0000-0000-000000000001"})
+    void rejeitaParametrosAvancadosInvalidos(String categoria, String tipo, String centro, String referencia) throws Exception {
+        var consulta = consultaTemporal();
+        if (categoria != null) consulta.param("categoria", categoria);
+        if (tipo != null) consulta.param("tipo", tipo);
+        if (centro != null) consulta.param("tipoDeCusto", centro);
+        if (referencia != null) consulta.param("referenciaId", referencia);
+        mvc.perform(consulta).andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void exigeJwtParaFiltrosAvancados() throws Exception {
+        mvc.perform(get(URL).param("categoria", "NUTRICAO").param("tipoDeCusto", "LOTE"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private UUID inserirLancamentoComCentro(int numero, String tipo, String categoria, String centro, UUID referenciaId,
+            String referencia, String efetivacao) {
+        var id = new UUID(0, numero);
+        jdbc.update("""
+                insert into transacao_financeira
+                (id,tipo,data_transacao,valor,categoria,tipo_centro_custo,centro_custo_id,descricao,situacao,data_efetivacao)
+                values (?,?,?,125.50,?,?,?,'Lançamento de teste',?,?)
+                """, id, tipo, LocalDate.parse(referencia), categoria, centro, referenciaId,
+                efetivacao == null ? "PENDENTE" : "EFETIVADO",
+                efetivacao == null ? null : LocalDate.parse(efetivacao));
+        return id;
     }
 
     private java.util.List<Map<String, Object>> estadoDaListagemTemporal() {
