@@ -5,7 +5,7 @@ import { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { api } from '../src/shared/api/client';
 import { FinanceiroPage } from '../src/features/financeiro/pages/FinanceiroPage';
 import { dadosCorrigiveis } from '../src/features/financeiro/alteracoesFinanceiras';
-import type { CorrecaoFinanceiraInput, EventoFinanceiro, LancamentoFinanceiro } from '../src/features/financeiro/types';
+import type { ConsultaLancamentos, CorrecaoFinanceiraInput, EventoFinanceiro, LancamentoFinanceiro } from '../src/features/financeiro/types';
 const id = '10000000-0000-0000-0000-000000000001';
 const referencia = '20000000-0000-0000-0000-000000000001';
 const base: LancamentoFinanceiro = { id, tipo: 'DESPESA', descricao: 'Energia da fazenda', valor: 200, categoria: 'ENERGIA', dataReferencia: '2025-01-01',
@@ -14,6 +14,8 @@ const base: LancamentoFinanceiro = { id, tipo: 'DESPESA', descricao: 'Energia da
     atualizadoPor: null, origemTipo: 'COMPRA_ANIMAL', origemId: referencia };
 const originalAdapter = api.defaults.adapter;
 let registro: LancamentoFinanceiro;
+let outrosRegistros: LancamentoFinanceiro[];
+const urlPendencias = 'v1/financeiro/pendencias';
 let eventos: EventoFinanceiro[];
 let requests: InternalAxiosRequestConfig[];
 let patches: CorrecaoFinanceiraInput[];
@@ -35,17 +37,23 @@ function erro(config: InternalAxiosRequestConfig, status: number): never {
     throw new AxiosError('erro', undefined, config, undefined, { config, status, statusText: 'Error', headers: {}, data: {} });
 }
 beforeEach(() => {
-    registro = { ...base }; eventos = [evento('CADASTRO', null, registro)]; requests = []; patches = []; deletes = [];
+    registro = { ...base }; outrosRegistros = []; eventos = [evento('CADASTRO', null, registro)]; requests = []; patches = []; deletes = [];
     falhaPatch = null; falhaDelete = null; falhaLista = false; falhaHistorico = false; falhaEstado = false; bloqueioConsulta = null; liberar = null; bloqueio = null;
     localStorage.setItem('@jcb:user', JSON.stringify({ token: 'jwt-teste' })); sessionStorage.clear();
     api.defaults.adapter = async (config) => {
         requests.push(config);
         let data: unknown; let status = 200;
-        if (config.url === 'v1/financeiro/lancamentos' || config.url === 'v1/financeiro/pendencias') {
+        if (config.url === 'v1/financeiro/lancamentos' || config.url === urlPendencias) {
             if (falhaLista) erro(config, 503);
-            const params = config.params as { pagina: number; tamanho: number; tipo?: string; situacao?: string };
-            const lista = !registro.excluidoEm && (!params.tipo || params.tipo === registro.tipo) && (!params.situacao || params.situacao === registro.situacao) ? [registro] : [];
-            data = { conteudo: params.pagina === 0 ? lista : [], numeroPagina: params.pagina, tamanhoPagina: params.tamanho, totalElementos: lista.length, totalPaginas: lista.length ? 1 : 0 };
+            const params = config.params as ConsultaLancamentos;
+            const lista = [...outrosRegistros, registro].filter(l => !l.excluidoEm
+                && (config.url !== urlPendencias || l.situacao === 'PENDENTE')
+                && (!params.tipo || params.tipo === l.tipo) && (!params.situacao || params.situacao === l.situacao)
+                && (!params.categoria || params.categoria === l.categoria)
+                && (!params.tipoDeCusto || params.tipoDeCusto === l.tipoDeCusto));
+            const inicio = params.pagina * params.tamanho;
+            data = { conteudo: lista.slice(inicio, inicio + params.tamanho), numeroPagina: params.pagina,
+                tamanhoPagina: params.tamanho, totalElementos: lista.length, totalPaginas: Math.ceil(lista.length / params.tamanho) };
         } else if (config.url === `v1/financeiro/lancamentos/${id}/historico`) {
             if (bloqueioConsulta) await bloqueioConsulta;
             if (falhaHistorico) erro(config, 503); data = eventos;
@@ -95,6 +103,24 @@ async function excluir(user: ReturnType<typeof userEvent.setup>) {
     mudar('Motivo da exclusão', 'Lançamento incorreto');
     await user.click(modal().getByLabelText('Confirmo a exclusão deste lançamento.'));
     await user.click(modal().getByRole('button', { name: 'Confirmar exclusão' }));
+}
+
+async function abrirUltimaPaginaDePendencias(nomeAba: 'Contas a pagar' | 'Contas a receber') {
+    outrosRegistros = Array.from({ length: 20 }, (_, i) => ({
+        ...registro, id: 'conta-' + i, descricao: 'Outra conta ' + (i + 1),
+    }));
+    render(<FinanceiroPage />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('tab', { name: nomeAba }));
+    const painel = within(screen.getByRole('tabpanel', { name: nomeAba }));
+    await painel.findByText('Outra conta 1');
+    await user.click(painel.getByRole('button', { name: /^Filtros/ }));
+    await user.selectOptions(painel.getByLabelText('Categoria'), registro.categoria);
+    await user.selectOptions(painel.getByLabelText('Centro de custo'), 'GERAL');
+    await user.click(painel.getByRole('button', { name: 'Aplicar filtros' }));
+    await user.click(await painel.findByRole('button', { name: 'Próxima' }));
+    await painel.findByText('Página 2 de 2 · 21 contas');
+    return { user, painel };
 }
 
 describe('alterações financeiras com transporte Axios controlado', () => {
@@ -166,6 +192,44 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         await user.click(screen.getByRole('button', { name: 'Ver histórico do lançamento excluído' }));
         await modal().findByText(/Exclusão —/); expect(modal().getByText(/Cadastro —/)).toBeDefined();
         expect(requests.some(r => !r.url?.startsWith('v1/financeiro/'))).toBe(false);
+    });
+    it('@spec:AC-709 @spec:AC-738 correção recarrega a página filtrada de contas a pagar', async () => {
+        const { user, painel } = await abrirUltimaPaginaDePendencias('Contas a pagar');
+        await user.click(painel.getByRole('button', { name: 'Editar' }));
+        await modal().findByLabelText('Motivo da correção');
+        mudar('Descrição', 'Energia corrigida');
+        const antes = requests.length;
+        await salvar(user);
+
+        await screen.findByText(/Correção confirmada/);
+        await painel.findByText('Energia corrigida');
+        expect(painel.queryByText('Energia da fazenda')).toBeNull();
+        expect(painel.getByText('Página 2 de 2 · 21 contas')).toBeDefined();
+        expect(patches).toEqual([{ versao: 2, motivo: 'Ajuste', descricao: 'Energia corrigida' }]);
+        expect(requests.slice(antes).filter(r => r.method === 'get').map(r => [r.url, r.params])).toEqual([
+            [urlPendencias, { tipo: 'DESPESA', pagina: 1, tamanho: 20, categoria: 'ENERGIA', tipoDeCusto: 'GERAL' }],
+        ]);
+    });
+    it('@spec:AC-709 @spec:AC-740 @spec:AC-741 exclusão ajusta a última página filtrada de contas a receber', async () => {
+        registro = { ...registro, tipo: 'RECEITA', categoria: 'VENDA_LEITE', descricao: 'Venda a receber' };
+        eventos = [evento('CADASTRO', null, registro)];
+        const { user, painel } = await abrirUltimaPaginaDePendencias('Contas a receber');
+        expect(painel.getByText('Venda a receber')).toBeDefined();
+        await user.click(painel.getByRole('button', { name: 'Excluir' }));
+        await modal().findByLabelText('Motivo da exclusão');
+        const antes = requests.length;
+        await excluir(user);
+
+        await screen.findByText(/Exclusão lógica confirmada/);
+        await painel.findByText('Página 1 de 1 · 20 contas');
+        expect(painel.queryByText('Venda a receber')).toBeNull();
+        expect(deletes).toEqual([{ versao: 2, motivo: 'Lançamento incorreto' }]);
+        expect(requests.slice(antes).filter(r => r.method === 'get').map(r => [r.url, r.params])).toEqual(
+            [1, 0].map(pagina => [urlPendencias,
+                { tipo: 'RECEITA', pagina, tamanho: 20, categoria: 'VENDA_LEITE', tipoDeCusto: 'GERAL' }]),
+        );
+        await user.click(screen.getByRole('button', { name: 'Ver histórico do lançamento excluído' }));
+        await modal().findByText(/Exclusão —/);
     });
     it('@spec:AC-742 conflito exige atualização explícita e reaplica somente intenção, preservando alterações de terceiros', async () => {
         const user = await abrir(); mudar('Valor (R$)', '250');

@@ -58,3 +58,9 @@ Frontend passou com 187 testes (+6), lint e build. Logs dos harnesses e auditori
 Os comandos isolados passaram com código 0. Backend manteve 573 testes e PostgreSQL manteve 206, sem falhas, erros ou testes ignorados. A execução PostgreSQL usou o Docker Desktop com DOCKER_HOST apontando para o socket local e TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock. O harness completo repetiu 187 testes frontend, 573 backend e 206 PostgreSQL com código 0. O diff também passou.
 
 A auditoria SDD retornou código 1, com 216 erros e 94 avisos, iguais ao baseline. AC-703, AC-709 e AC-710 têm testes executados e continuam sem prova formal registrada. T-704 permanece pendente. O gate documental foi atendido e a FIN-005.6 está pronta para revisão.
+
+### Regressão de recarga após correção e exclusão
+
+A correção de uma conta a pagar na página 2 confirma o PATCH e recarrega somente a página 2 de pendências, com tipo, categoria e centro de custo preservados. A exclusão da única conta a receber da página 2 confirma o DELETE, consulta novamente a página 2 e recua para a página 1 com os mesmos critérios. O histórico da conta excluída continua acessível. Os dois casos passaram na execução focada.
+
+O harness completo passou com 189 testes frontend, 573 backend e 206 PostgreSQL, além de lint e build. A primeira execução teve dois timeouts em testes existentes de filtros, que passaram na repetição. O diff passou e o audit retornou código 1 com 216 erros e 94 avisos, iguais ao baseline. Logs em `/tmp/fin56-recarga-all-primeira.log`, `/tmp/fin56-recarga-all.log` e `/tmp/fin56-recarga-audit.log`.
