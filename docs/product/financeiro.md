@@ -2,7 +2,7 @@
 
 ## Situação atual e proposta
 
-O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. FIN-005.1 acrescenta a página Financeiro com listagem, filtros por tipo/situação e paginação. FIN-005.2 acrescenta cadastro manual pela interface. FIN-005.3 confirma pagamentos/recebimentos e recupera tentativas; FIN-005.4 acrescenta correção, exclusão lógica e histórico pela interface. A API oferece consultas por período desde a FIN-004.1 e filtros de categoria e centro desde a FIN-004.2. A FIN-004.3 disponibiliza pendências e vencidos na API. O resumo de caixa segue no roadmap. Recorrências permanecem no backlog.
+O domínio e a persistência de receitas e despesas estão implementados em FIN-002.1–FIN-002.2. Compras operacionais com valor geram despesas PENDENTE; indicadores produtivos continuam consultando despesas por ocorrência. FIN-002.3 acrescenta cadastro e consulta por UUID via API autenticada, com validação de centros existentes. FIN-002.4 permite confirmar pagamentos e recebimentos integrais. FIN-002.5 acrescenta correção, exclusão lógica, auditoria, versão e cadastro idempotente. FIN-005.1 acrescenta a página Financeiro com listagem, filtros por tipo/situação e paginação. FIN-005.2 acrescenta cadastro manual pela interface. FIN-005.3 confirma pagamentos/recebimentos e recupera tentativas; FIN-005.4 acrescenta correção, exclusão lógica e histórico pela interface. A API oferece consultas por período desde a FIN-004.1 e filtros de categoria e centro desde a FIN-004.2. A FIN-004.3 disponibiliza pendências e vencidos na API. A FIN-004.4 disponibiliza o resumo mensal e anual na API. Recorrências permanecem no backlog.
 
 A [especificação](../../.spec/features/financeiro-essencial/spec.md) concentra critérios verificáveis, DER, contratos e estratégia de evolução. As [tarefas](../../.spec/features/financeiro-essencial/tasks.md) definem as entregas seguintes.
 
@@ -54,7 +54,7 @@ Confirmações concorrentes usam bloqueio da linha dentro da transação. A prot
 
 ## Contrato implementado FIN-002.5
 
-Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. O backend agora oferece correção, exclusão lógica, histórico, versão e idempotência; recorrências, consultas por período/resumo e frontend permanecem nas próximas entregas.
+Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. A FIN-002.5 acrescentou correção, exclusão lógica, histórico, versão e idempotência. As entregas posteriores de consultas e frontend estão registradas nas seções a seguir. Recorrências permanecem no backlog.
 
 | Operação | Contrato atual |
 |---|---|
@@ -175,8 +175,20 @@ O parâmetro `vencidas` ausente inclui todas as pendências. `true` inclui conta
 
 Sem período, a consulta inclui pendências de exercícios anteriores. Com `ano` de 1 a 9999 e `mes` opcional de 1 a 12, filtra pela data de referência com limites inclusivos. Informar mês exige ano. Os filtros opcionais `tipo`, `categoria`, `tipoDeCusto` e `referenciaId` seguem a FIN-004.2, inclusive para referências históricas. As regras de paginação são `pagina=0`, `tamanho=20` e máximo de 100. Consultas válidas sem registros retornam 200 com página vazia.
 
-A ordem é por vencimento crescente, com os nulos ao final e UUID crescente no desempate. A consulta preserva registros, versão e histórico. O resumo fica para FIN-004.4 e a FIN-003 permanece adiada.
+A ordem é por vencimento crescente, com os nulos ao final e UUID crescente no desempate. A consulta preserva registros, versão e histórico. O resumo está disponível na API desde a FIN-004.4 e a FIN-003 permanece adiada.
 
 Exemplo de contas a receber vencidas:
 
     GET /api/v1/financeiro/pendencias?tipo=RECEITA&vencidas=true
+
+## FIN-004.4 — Resumo financeiro mensal e anual
+
+`GET /api/v1/financeiro/resumo` exige JWT. Aceita `ano` obrigatório entre 1 e 9999 e `mes` opcional entre 1 e 12. Sem mês, consolida o ano inteiro. Os limites `inicio` e `fim` são inclusivos. Parâmetros inválidos retornam 400. Um período sem lançamentos retorna 200 com os sete valores monetários zerados.
+
+`receitasRecebidas` e `despesasPagas` somam efetivados por data de efetivação. `resultado` subtrai despesas pagas de receitas recebidas. `receitasPendentes` e `despesasPendentes` usam a referência e a situação atual. `receitasVencidas` e `despesasVencidas` são o subconjunto das pendentes cujo vencimento é anterior ao dia atual em America/Bahia. Vencimento de hoje, futuro ou ausente fica fora do total vencido.
+
+A consulta consolida lançamentos ativos em uma única leitura agregada. Valores são decimais. O total anual soma movimentações do ano. O resultado do período mede fluxo de caixa. Saldo bancário, posição histórica das pendências e conciliação estão fora deste contrato. O frontend atual segue com as interfaces existentes.
+
+Exemplo:
+
+    GET /api/v1/financeiro/resumo?ano=2027&mes=1

@@ -473,7 +473,7 @@ FIN-001 entrega spec, tarefas e documentação de produto revisáveis. Os crité
 
 ## Contrato implementado FIN-002.5
 
-Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. O backend agora oferece correção, exclusão lógica, histórico, versão e idempotência; recorrências, consultas por período/resumo e frontend permanecem nas próximas entregas.
+Esta seção atualiza os contratos incrementais anteriores da FIN-002.3/FIN-002.4. A FIN-002.5 acrescentou correção, exclusão lógica, histórico, versão e idempotência. As entregas posteriores de consultas e frontend estão registradas nas seções a seguir. Recorrências permanecem no backlog.
 
 | Operação | Contrato atual |
 |---|---|
@@ -498,7 +498,7 @@ GET `/api/v1/financeiro/lancamentos?pagina=0&tamanho=20&tipo=RECEITA&situacao=PE
 
 A rota protegida `/financeiro` aparece no menu. A página mantém uma única página de dados, substitui-a nas navegações, reinicia na página zero ao alterar filtros e cancela/descarta respostas anteriores. Data ISO é exibida sem conversão de fuso; categoria recebe rótulo em português e EFETIVADO vira Pago para despesa ou Recebido para receita. Há carregamento, vazio, erro e tentativa de recarregamento. Layout comum adapta a navegação a telas pequenas. Não há formulário, ações financeiras, indicadores, resumo ou histórico visual. FIN-005.2 entregará cadastro pela interface.
 
-A FIN-005.1 introduziu os quatro parâmetros acima. A FIN-004.1 acrescentou período e base temporal. A FIN-004.2 acrescentou categoria e centro de custo na API. A FIN-004.3 acrescentou a consulta de pendências. Resumo e recorrências permanecem em entregas futuras.
+A FIN-005.1 introduziu os quatro parâmetros acima. A FIN-004.1 acrescentou período e base temporal. A FIN-004.2 acrescentou categoria e centro de custo na API. A FIN-004.3 acrescentou a consulta de pendências e a FIN-004.4, o resumo. Recorrências permanecem em uma entrega futura.
 
 ## Contrato implementado FIN-005.2 — Cadastro pela interface
 
@@ -564,7 +564,7 @@ A consulta JWT em `GET /api/v1/financeiro/lancamentos` aceita `ano` de 1 a 9999,
 
 As consultas incluem os extremos e aceitam períodos futuros. Referência usa a data da transação e pode incluir pendentes. Efetivação usa a data de pagamento ou recebimento e inclui apenas efetivados. A consulta combina tipo e situação, exclui registros apagados logicamente e retorna página vazia para combinações válidas sem correspondência, como efetivação com situação pendente. Ordena pela data da base decrescente e pelo UUID crescente. Paginação e contagem ocorrem no banco. Consultar preserva registros, versões e histórico.
 
-A entrega cobre somente período, limites, tipo, situação e paginação em AC-710. A FIN-004.2 complementa essa cobertura com categoria e centro. A FIN-004.3 cobre AC-709. O critério AC-708 e o fechamento formal da T-703 permanecem pendentes.
+A entrega cobre somente período, limites, tipo, situação e paginação em AC-710. A FIN-004.2 complementa essa cobertura com categoria e centro. A FIN-004.3 cobre AC-709 e a FIN-004.4 cobre AC-708. O fechamento formal da T-703 permanece pendente.
 
 ## FIN-004.2 — Filtrar lançamentos por categoria e centro de custo
 
@@ -588,8 +588,20 @@ O parâmetro `vencidas` ausente inclui todas as pendências. `true` inclui conta
 
 Sem período, a consulta inclui pendências de exercícios anteriores. Com `ano` de 1 a 9999 e `mes` opcional de 1 a 12, filtra pela data de referência com limites inclusivos. Informar mês exige ano. Os filtros opcionais `tipo`, `categoria`, `tipoDeCusto` e `referenciaId` seguem a FIN-004.2, inclusive para referências históricas. As regras de paginação são `pagina=0`, `tamanho=20` e máximo de 100. Consultas válidas sem registros retornam 200 com página vazia.
 
-A ordem é por vencimento crescente, com os nulos ao final e UUID crescente no desempate. A consulta preserva registros, versão e histórico. O resumo fica para FIN-004.4 e a FIN-003 permanece adiada.
+A ordem é por vencimento crescente, com os nulos ao final e UUID crescente no desempate. A consulta preserva registros, versão e histórico. O resumo está disponível na API desde a FIN-004.4 e a FIN-003 permanece adiada.
 
 Exemplo de contas a receber vencidas:
 
     GET /api/v1/financeiro/pendencias?tipo=RECEITA&vencidas=true
+
+## FIN-004.4 — Resumo financeiro mensal e anual
+
+`GET /api/v1/financeiro/resumo` exige JWT. Aceita `ano` obrigatório entre 1 e 9999 e `mes` opcional entre 1 e 12. Sem mês, consolida o ano inteiro. Os limites `inicio` e `fim` são inclusivos. Parâmetros inválidos retornam 400. Um período sem lançamentos retorna 200 com os sete valores monetários zerados.
+
+`receitasRecebidas` e `despesasPagas` somam efetivados por data de efetivação. `resultado` subtrai despesas pagas de receitas recebidas. `receitasPendentes` e `despesasPendentes` usam a referência e a situação atual. `receitasVencidas` e `despesasVencidas` são o subconjunto das pendentes cujo vencimento é anterior ao dia atual em America/Bahia. Vencimento de hoje, futuro ou ausente fica fora do total vencido.
+
+A consulta consolida lançamentos ativos em uma única leitura agregada. Valores são decimais. O total anual soma movimentações do ano. O resultado do período mede fluxo de caixa. Saldo bancário, posição histórica das pendências e conciliação estão fora deste contrato. O frontend atual segue com as interfaces existentes.
+
+Exemplo:
+
+    GET /api/v1/financeiro/resumo?ano=2027&mes=1

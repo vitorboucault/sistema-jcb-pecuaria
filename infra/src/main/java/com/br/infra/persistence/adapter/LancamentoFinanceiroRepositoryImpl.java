@@ -75,6 +75,15 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
         return mapearPagina(resultado);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ResumoFinanceiro.Indicadores consolidarResumo(PeriodoFinanceiro periodo, LocalDate hoje) {
+        var totais = repository.consolidarResumo(periodo.inicio(), periodo.fim(), hoje);
+        return new ResumoFinanceiro.Indicadores(totais.getReceitasRecebidas(), totais.getDespesasPagas(),
+                totais.getReceitasPendentes(), totais.getDespesasPendentes(),
+                totais.getReceitasVencidas(), totais.getDespesasVencidas());
+    }
+
     private Pagina<LancamentoFinanceiro> mapearPagina(Page<DespesaEntity> resultado) {
         return new Pagina<>(resultado.getContent().stream().map(mapper::toDomain).toList(),
                 resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(), resultado.getTotalPages());

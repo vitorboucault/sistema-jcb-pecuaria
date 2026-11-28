@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import com.br.core.domain.enums.TipoDeCusto;
 
+import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -34,6 +35,7 @@ import java.util.LinkedHashMap;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.comparesEqualTo;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -43,6 +45,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class FinanceiroHttpTest {
     private static final String URL = "/api/v1/financeiro/lancamentos";
     private static final String URL_PENDENCIAS = "/api/v1/financeiro/pendencias";
+    private static final String URL_RESUMO = "/api/v1/financeiro/resumo";
     @MockitoBean(name = "relogioFinanceiro")
     private Clock relogioFinanceiro;
 
@@ -1018,6 +1021,121 @@ public class FinanceiroHttpTest {
         if (vencimento != null) {
             jdbc.update("update transacao_financeira set data_vencimento=? where id=?", LocalDate.parse(vencimento), id);
         }
+        return id;
+    }
+
+    @Test
+    @DisplayName("@spec:AC-708 Resumo mensal e anual usa caixa por efetivação e pendências por referência")
+    void resumeCaixaEPendenciaPorSuasDatas() throws Exception {
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2027-01-31T15:00:00Z"));
+        inserirContaNoResumo(1, "DESPESA", "100.00", "2026-12-01", "2027-01-01", "2027-01-01");
+        inserirContaNoResumo(2, "RECEITA", "300.00", "2027-01-10", "2027-01-31", "2027-01-31");
+        inserirContaNoResumo(3, "DESPESA", "50.00", "2027-01-31", null, null);
+        inserirContaNoResumo(4, "DESPESA", "11.11", "2027-12-31", null, "2027-12-31");
+        inserirContaNoResumo(5, "RECEITA", "900.00", "2027-01-31", null, "2026-12-31");
+        var antes = estadoDaListagemTemporal();
+        var despesas = context.getBean(com.br.core.domain.repository.DespesaRepository.class);
+        var inicio = LocalDate.of(2027, 1, 1);
+        var fim = LocalDate.of(2027, 1, 31);
+        assertThat(despesas.somarDespesasNoPeriodo(inicio, fim)).isEqualByComparingTo("50.00");
+
+        verificaResumo(consultaResumo("2027").param("mes", "1"), "2027-01-01", "2027-01-31",
+                "300.00", "100.00", "200.00", "0", "50.00", "0", "0");
+        verificaResumo(consultaResumo("2027"), "2027-01-01", "2027-12-31",
+                "300.00", "111.11", "188.89", "0", "50.00", "0", "0");
+        verificaResumo(consultaResumo("2026").param("mes", "12"), "2026-12-01", "2026-12-31",
+                "900.00", "0", "900.00", "0", "0", "0", "0");
+        assertThat(despesas.somarDespesasNoPeriodo(inicio, fim)).isEqualByComparingTo("50.00");
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    @Test
+    @DisplayName("@spec:AC-708 @spec:AC-709 Resume vencidos como subconjunto de pendentes na virada do dia em Bahia")
+    void resumePendenciasEVencidosSemAlterarRegistros() throws Exception {
+        inserirContaNoResumo(1, "RECEITA", "0.10", "2025-01-01", "2025-01-30", null);
+        inserirContaNoResumo(2, "RECEITA", "0.20", "2025-01-31", "2025-01-31", null);
+        inserirContaNoResumo(3, "RECEITA", "0.40", "2025-01-01", "2025-02-01", null);
+        inserirContaNoResumo(4, "DESPESA", "10.01", "2025-01-01", "2025-01-30", null);
+        inserirContaNoResumo(5, "DESPESA", "0.02", "2025-01-01", "2025-01-31", null);
+        inserirContaNoResumo(6, "DESPESA", "0.03", "2025-01-01", null, null);
+        inserirContaNoResumo(7, "DESPESA", "100.00", "2024-12-31", "2025-01-15", null);
+        var pendenteExcluido = inserirContaNoResumo(8, "DESPESA", "1000.00", "2025-01-31", "2025-01-30", null);
+        var recebidoExcluido = inserirContaNoResumo(9, "RECEITA", "1000.00", "2025-01-31", null, "2025-01-31");
+        jdbc.update("update transacao_financeira set excluido_em=current_timestamp, versao=2 where id in (?,?)",
+                pendenteExcluido, recebidoExcluido);
+        var antes = estadoDaListagemTemporal();
+
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T02:59:59Z"));
+        verificaResumo(consultaResumo("2025").param("mes", "1"), "2025-01-01", "2025-01-31",
+                "0", "0", "0", "0.70", "10.06", "0.10", "10.01");
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T03:00:00Z"));
+        verificaResumo(consultaResumo("2025").param("mes", "1"), "2025-01-01", "2025-01-31",
+                "0", "0", "0", "0.70", "10.06", "0.30", "10.03");
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    @Test
+    @DisplayName("@spec:AC-708 @spec:AC-710 Inclui 1 e 29 de fevereiro e mantém precisão em resultado negativo")
+    void resumeMesBissextoComResultadoNegativo() throws Exception {
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2024-03-01T03:00:00Z"));
+        inserirContaNoResumo(1, "RECEITA", "0.10", "2024-01-31", null, "2024-02-01");
+        inserirContaNoResumo(2, "RECEITA", "0.20", "2024-03-01", null, "2024-02-29");
+        inserirContaNoResumo(3, "DESPESA", "0.31", "2024-02-01", "2024-02-29", "2024-02-29");
+        inserirContaNoResumo(4, "RECEITA", "99.99", "2024-02-01", null, "2024-01-31");
+        inserirContaNoResumo(5, "DESPESA", "99.99", "2024-02-29", null, "2024-03-01");
+
+        verificaResumo(consultaResumo("2024").param("mes", "2"), "2024-02-01", "2024-02-29",
+                "0.30", "0.31", "-0.01", "0", "0", "0", "0");
+    }
+
+    @Test
+    void retornaZerosQuandoNaoHaMovimentacaoNoPeriodo() throws Exception {
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2027-01-31T15:00:00Z"));
+        inserirContaNoResumo(1, "RECEITA", "10.00", "2026-01-01", null, "2026-01-01");
+        verificaResumo(consultaResumo("2027"), "2027-01-01", "2027-12-31",
+                "0", "0", "0", "0", "0", "0", "0");
+        verificaResumo(consultaResumo("9999").param("mes", "12"), "9999-12-01", "9999-12-31",
+                "0", "0", "0", "0", "0", "0", "0");
+    }
+
+    @ParameterizedTest
+    @CsvSource({",", ",1", "'',", "0,", "-1,", "10000,", "abc,", "2147483648,", "2027,0", "2027,13",
+            "2027,''", "2027,abc"})
+    void rejeitaPeriodoInvalidoNoResumo(String ano, String mes) throws Exception {
+        var consulta = get(URL_RESUMO).header("Authorization", "Bearer " + token);
+        if (ano != null) consulta.param("ano", ano);
+        if (mes != null) consulta.param("mes", mes);
+        mvc.perform(consulta).andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void exigeJwtParaResumo() throws Exception {
+        mvc.perform(get(URL_RESUMO).param("ano", "2027")).andExpect(status().isUnauthorized());
+    }
+
+    private MockHttpServletRequestBuilder consultaResumo(String ano) {
+        return get(URL_RESUMO).header("Authorization", "Bearer " + token).param("ano", ano);
+    }
+
+    private void verificaResumo(MockHttpServletRequestBuilder consulta, String inicio, String fim,
+            String recebidas, String pagas, String resultado, String receitasPendentes, String despesasPendentes,
+            String receitasVencidas, String despesasVencidas) throws Exception {
+        mvc.perform(consulta).andExpect(status().isOk())
+                .andExpect(jsonPath("$.inicio").value(inicio)).andExpect(jsonPath("$.fim").value(fim))
+                .andExpect(jsonPath("$.receitasRecebidas").value(comparesEqualTo(new BigDecimal(recebidas)), BigDecimal.class))
+                .andExpect(jsonPath("$.despesasPagas").value(comparesEqualTo(new BigDecimal(pagas)), BigDecimal.class))
+                .andExpect(jsonPath("$.resultado").value(comparesEqualTo(new BigDecimal(resultado)), BigDecimal.class))
+                .andExpect(jsonPath("$.receitasPendentes").value(comparesEqualTo(new BigDecimal(receitasPendentes)), BigDecimal.class))
+                .andExpect(jsonPath("$.despesasPendentes").value(comparesEqualTo(new BigDecimal(despesasPendentes)), BigDecimal.class))
+                .andExpect(jsonPath("$.receitasVencidas").value(comparesEqualTo(new BigDecimal(receitasVencidas)), BigDecimal.class))
+                .andExpect(jsonPath("$.despesasVencidas").value(comparesEqualTo(new BigDecimal(despesasVencidas)), BigDecimal.class));
+    }
+
+    private UUID inserirContaNoResumo(int numero, String tipo, String valor, String referencia, String vencimento,
+            String efetivacao) {
+        var categoria = tipo.equals("DESPESA") ? "ENERGIA" : "VENDA_LEITE";
+        var id = inserirConta(numero, tipo, categoria, "GERAL", null, referencia, vencimento, efetivacao);
+        jdbc.update("update transacao_financeira set valor=? where id=?", new BigDecimal(valor), id);
         return id;
     }
 

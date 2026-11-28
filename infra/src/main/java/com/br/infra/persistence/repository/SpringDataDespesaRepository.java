@@ -101,6 +101,33 @@ public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity
             @Param("referenciaId") UUID referenciaId, @Param("hoje") LocalDate hoje,
             @Param("vencidas") Boolean vencidas, Pageable pageable);
 
+    @Query("""
+            SELECT
+              COALESCE(SUM(CASE WHEN d.tipo = 'RECEITA' AND d.situacao = 'EFETIVADO' THEN d.valor ELSE 0 END), 0) AS receitasRecebidas,
+              COALESCE(SUM(CASE WHEN d.tipo = 'DESPESA' AND d.situacao = 'EFETIVADO' THEN d.valor ELSE 0 END), 0) AS despesasPagas,
+              COALESCE(SUM(CASE WHEN d.tipo = 'RECEITA' AND d.situacao = 'PENDENTE' THEN d.valor ELSE 0 END), 0) AS receitasPendentes,
+              COALESCE(SUM(CASE WHEN d.tipo = 'DESPESA' AND d.situacao = 'PENDENTE' THEN d.valor ELSE 0 END), 0) AS despesasPendentes,
+              COALESCE(SUM(CASE WHEN d.tipo = 'RECEITA' AND d.situacao = 'PENDENTE' AND d.dataVencimento < :hoje
+                THEN d.valor ELSE 0 END), 0) AS receitasVencidas,
+              COALESCE(SUM(CASE WHEN d.tipo = 'DESPESA' AND d.situacao = 'PENDENTE' AND d.dataVencimento < :hoje
+                THEN d.valor ELSE 0 END), 0) AS despesasVencidas
+            FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND ((d.situacao = 'EFETIVADO' AND d.dataEfetivacao BETWEEN :inicio AND :fim)
+                OR (d.situacao = 'PENDENTE' AND d.dataTransacao BETWEEN :inicio AND :fim))
+            """)
+    TotaisFinanceiros consolidarResumo(@Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+            @Param("hoje") LocalDate hoje);
+
+    interface TotaisFinanceiros {
+        BigDecimal getReceitasRecebidas();
+        BigDecimal getDespesasPagas();
+        BigDecimal getReceitasPendentes();
+        BigDecimal getDespesasPendentes();
+        BigDecimal getReceitasVencidas();
+        BigDecimal getDespesasVencidas();
+    }
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")
     Optional<DespesaEntity> buscarPorIdParaAtualizacao(@Param("id") UUID id);
