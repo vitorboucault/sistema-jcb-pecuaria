@@ -192,3 +192,11 @@ A consulta consolida lançamentos ativos em uma única leitura agregada. Valores
 Exemplo:
 
     GET /api/v1/financeiro/resumo?ano=2027&mes=1
+
+## FIN-004.5 — Validação integrada das consultas
+
+A integração do frontend pode usar os contratos autenticados de listagem por referência ou efetivação, pendências e vencidos, e resumo mensal ou anual. A listagem e as pendências retornam páginas. O resumo consolida o período inteiro. As consultas refletem o estado atual após cadastro, pagamento, recebimento, correção e exclusão lógica. Lançamentos excluídos continuam acessíveis pelo histórico.
+
+A validação integrada confere os totais do resumo contra as páginas elegíveis e a consolidação anual contra os meses sob a mesma data de consulta. O calendário de vencimento permanece America/Bahia. A FIN-003 permanece no backlog. A próxima entrega é FIN-005.5, integração dos filtros avançados no frontend.
+
+A FIN-004 foi encerrada funcionalmente após aprovação dos cenários integrados em H2 e PostgreSQL e do harness completo. A situação formal da T-703 permanece pendente no SDD. As [evidências da FIN-004.5](../exec-plans/fin-004-5-validacao-integrada.md) detalham a cobertura e as limitações.

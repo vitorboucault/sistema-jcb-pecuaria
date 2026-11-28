@@ -2,6 +2,9 @@ package com.br.infra.financeiro;
 
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
+import com.jayway.jsonpath.JsonPath;
+import org.mockito.MockedStatic;
+import org.mockito.MockMakers;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,13 +33,18 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.comparesEqualTo;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.withSettings;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -1137,6 +1145,220 @@ public class FinanceiroHttpTest {
         var id = inserirConta(numero, tipo, categoria, "GERAL", null, referencia, vencimento, efetivacao);
         jdbc.update("update transacao_financeira set valor=? where id=?", new BigDecimal(valor), id);
         return id;
+    }
+
+    @Test
+    @DisplayName("@spec:AC-708 @spec:AC-709 @spec:AC-710 FIN-004.5 mantém as consultas consistentes após mutações HTTP")
+    void integraConsultasAposMutacoesFinanceiras() throws Exception {
+        try (var relogioDominio = fixarJaneiroDe2027()) {
+            var receitaA = cadastrarContaIntegrada("RECEITA", "Receita A", 1000, "2027-01-10", null, "2027-01-10");
+            var despesaA = cadastrarContaIntegrada("DESPESA", "Despesa A", 400, "2026-12-01", null, "2027-01-11");
+            var despesaB = cadastrarContaIntegrada("DESPESA", "Despesa B", 200, "2027-01-20", "2027-01-25", null);
+            var receitaB = cadastrarContaIntegrada("RECEITA", "Receita B", 300, "2027-01-21", "2027-01-26", null);
+            var despesaC = cadastrarContaIntegrada("DESPESA", "Despesa C", 100, "2027-01-22", null, null);
+            var referencias = List.of(despesaC, receitaB, despesaB, receitaA);
+            var vencidas = List.of(despesaB, receitaB);
+            for (var id : List.of(receitaA, despesaA, despesaB, receitaB, despesaC)) {
+                verificaHistoricoIntegrado(id, versao(id), null);
+            }
+            verificaConsultasDeJaneiro(referencias, List.of(despesaA, receitaA),
+                    List.of(despesaB, receitaB, despesaC), vencidas, "1000", "400", "600", "300", "300", "300", "200");
+
+            long versaoDespesaB = versao(despesaB);
+            confirmar(despesaB, "pagar", """
+                    {"versao":%d,"dataEfetivacao":"2027-01-27"}
+                    """.formatted(versaoDespesaB), 200);
+            verificaHistoricoIntegrado(despesaB, versaoDespesaB + 1, "PAGAMENTO");
+            verificaConsultasDeJaneiro(referencias, List.of(despesaB, despesaA, receitaA),
+                    List.of(receitaB, despesaC), List.of(receitaB), "1000", "600", "400", "300", "100", "300", "0");
+
+            long versaoReceitaB = versao(receitaB);
+            confirmar(receitaB, "receber", """
+                    {"versao":%d,"dataEfetivacao":"2027-01-28"}
+                    """.formatted(versaoReceitaB), 200);
+            verificaHistoricoIntegrado(receitaB, versaoReceitaB + 1, "RECEBIMENTO");
+            var efetivadas = List.of(receitaB, despesaB, despesaA, receitaA);
+            verificaConsultasDeJaneiro(referencias, efetivadas, List.of(despesaC), List.of(),
+                    "1300", "600", "700", "0", "100", "0", "0");
+
+            long versaoDespesaA = versao(despesaA);
+            mvc.perform(patch(URL + "/{id}", despesaA).header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"versao":%d,"motivo":"Ajuste do valor pago","valor":450}
+                                    """.formatted(versaoDespesaA)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.versao").value(versaoDespesaA + 1));
+            verificaHistoricoIntegrado(despesaA, versaoDespesaA + 1, "CORRECAO");
+            verificaConsultasDeJaneiro(referencias, efetivadas, List.of(despesaC), List.of(),
+                    "1300", "650", "650", "0", "100", "0", "0");
+
+            long versaoDespesaC = versao(despesaC);
+            mvc.perform(delete(URL + "/{id}", despesaC).header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"versao":%d,"motivo":"Conta cancelada"}
+                                    """.formatted(versaoDespesaC)))
+                    .andExpect(status().isNoContent());
+            verificaHistoricoIntegrado(despesaC, versaoDespesaC + 1, "EXCLUSAO");
+            mvc.perform(get(URL + "/{id}", despesaC).header("Authorization", "Bearer " + token))
+                    .andExpect(status().isNotFound());
+            verificaConsultasDeJaneiro(List.of(receitaB, despesaB, receitaA), efetivadas, List.of(), List.of(),
+                    "1300", "650", "650", "0", "0", "0", "0");
+            assertThat(idsDaConsulta(consultaTemporal().param("ano", "2026").param("mes", "12")))
+                    .containsExactly(despesaA);
+            assertThat(idsDaConsulta(consultaTemporal().param("ano", "2027").param("mes", "1")
+                    .param("baseData", "EFETIVACAO").param("tipo", "DESPESA").param("situacao", "EFETIVADO")
+                    .param("categoria", "ENERGIA").param("tipoDeCusto", "GERAL")))
+                    .containsExactly(despesaB, despesaA);
+
+            var despesas = context.getBean(com.br.core.domain.repository.DespesaRepository.class);
+            assertThat(despesas.somarDespesasNoPeriodo(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 1, 31)))
+                    .isEqualByComparingTo("200");
+            assertThat(despesas.somarDespesasNoPeriodo(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)))
+                    .isEqualByComparingTo("450");
+        }
+    }
+
+    @Test
+    @DisplayName("@spec:AC-708 @spec:AC-709 FIN-004.5 concilia o ano com os meses e separa pendências antigas")
+    void conciliaResumoAnualComMesesEPendenciaGlobal() throws Exception {
+        try (var relogioDominio = fixarJaneiroDe2027()) {
+            var antiga = cadastrarContaIntegrada("DESPESA", "Antiga", 70, "2026-12-31", "2027-01-05", null);
+            var janeiro = cadastrarContaIntegrada("RECEITA", "Janeiro", 30, "2027-01-03", "2027-01-30", null);
+            var fevereiro = cadastrarContaIntegrada("DESPESA", "Fevereiro", 50, "2027-02-01", "2027-02-28", null);
+            cadastrarContaIntegrada("RECEITA", "Recebida", 25, "2026-12-26", null, "2027-01-15");
+            cadastrarContaIntegrada("DESPESA", "Paga", 15, "2026-12-27", null, "2027-01-20");
+            var antes = estadoDaListagemTemporal();
+
+            verificaPendencias(consultaPendencias(), antiga, janeiro, fevereiro);
+            verificaPendencias(consultaPendencias().param("vencidas", "true"), antiga, janeiro);
+            verificaPendencias(consultaPendencias().param("ano", "2027"), janeiro, fevereiro);
+            verificaPendencias(consultaPendencias().param("ano", "2027").param("vencidas", "true"), janeiro);
+            verificaResumo(consultaResumo("2027"), "2027-01-01", "2027-12-31",
+                    "25", "15", "10", "30", "50", "30", "0");
+            var consolidado = lerIndicadores(consultaResumo("2027"));
+            var meses = new ArrayList<BigDecimal>(java.util.Collections.nCopies(consolidado.size(), BigDecimal.ZERO));
+            for (int mes = 1; mes <= 12; mes++) {
+                var valores = lerIndicadores(consultaResumo("2027").param("mes", Integer.toString(mes)));
+                for (int indicador = 0; indicador < meses.size(); indicador++) {
+                    meses.set(indicador, meses.get(indicador).add(valores.get(indicador)));
+                }
+            }
+            for (int i = 0; i < consolidado.size(); i++) {
+                assertThat(consolidado.get(i)).isEqualByComparingTo(meses.get(i));
+            }
+            assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+        }
+    }
+
+    private MockedStatic<Clock> fixarJaneiroDe2027() {
+        var fuso = ZoneId.of("America/Bahia");
+        var fixo = Clock.fixed(Instant.parse("2027-01-31T15:00:00Z"), fuso);
+        when(relogioFinanceiro.instant()).thenReturn(fixo.instant());
+        // As mutações usam o relógio de Bahia diretamente no domínio.
+        var relogioDominio = mockStatic(Clock.class, withSettings().mockMaker(MockMakers.INLINE).defaultAnswer(CALLS_REAL_METHODS));
+        relogioDominio.when(() -> Clock.system(fuso)).thenReturn(fixo);
+        return relogioDominio;
+    }
+
+    private UUID cadastrarContaIntegrada(String tipo, String descricao, int valor, String referencia,
+            String vencimento, String efetivacao) throws Exception {
+        var chave = UUID.randomUUID();
+        var categoria = tipo.equals("DESPESA") ? "ENERGIA" : "VENDA_LEITE";
+        var situacao = efetivacao == null ? "PENDENTE" : "EFETIVADO";
+        var payload = """
+                {"chaveOperacao":"%s","tipo":"%s","descricao":"%s","valor":%d,"categoria":"%s",
+                 "dataReferencia":"%s","dataVencimento":%s,"situacao":"%s","dataEfetivacao":%s,"tipoDeCusto":"GERAL"}
+                """.formatted(chave, tipo, descricao, valor, categoria, referencia,
+                vencimento == null ? "null" : '"' + vencimento + '"', situacao,
+                efetivacao == null ? "null" : '"' + efetivacao + '"');
+        var resposta = mvc.perform(post(URL).header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString();
+        return UUID.fromString(JsonPath.read(resposta, "$.id"));
+    }
+
+    private void verificaHistoricoIntegrado(UUID id, long versaoEsperada, String ultimaAcao) throws Exception {
+        var historico = mvc.perform(get(URL + "/{id}/historico", id).header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(ultimaAcao == null ? 1 : 2))
+                .andExpect(jsonPath("$[0].acao").value("CADASTRO"))
+                .andExpect(jsonPath("$[0].versao").value(ultimaAcao == null ? versaoEsperada : versaoEsperada - 1));
+        if (ultimaAcao != null) {
+            historico.andExpect(jsonPath("$[1].acao").value(ultimaAcao))
+                    .andExpect(jsonPath("$[1].versao").value(versaoEsperada));
+        }
+        assertThat(versao(id)).isEqualTo(versaoEsperada);
+    }
+
+    private void verificaConsultasDeJaneiro(List<UUID> referencia, List<UUID> efetivacao, List<UUID> pendentes,
+            List<UUID> vencidas, String receitas, String despesas, String resultado, String receitasPendentes,
+            String despesasPendentes, String receitasVencidas, String despesasVencidas) throws Exception {
+        var antes = estadoDaListagemTemporal();
+        assertThat(idsDaConsulta(consultaTemporal().param("ano", "2027").param("mes", "1")))
+                .containsExactlyElementsOf(referencia);
+        var caixa = percorrerPaginas(consultaTemporal().param("ano", "2027").param("mes", "1").param("baseData", "EFETIVACAO"));
+        var abertas = percorrerPaginas(consultaPendencias().param("ano", "2027").param("mes", "1"));
+        var atrasadas = percorrerPaginas(consultaPendencias().param("ano", "2027").param("mes", "1").param("vencidas", "true"));
+        assertThat(idsDaPagina(caixa)).containsExactlyElementsOf(efetivacao);
+        assertThat(idsDaPagina(abertas)).containsExactlyElementsOf(pendentes);
+        assertThat(idsDaPagina(atrasadas)).containsExactlyElementsOf(vencidas).isSubsetOf(idsDaPagina(abertas));
+        verificaResumo(consultaResumo("2027").param("mes", "1"), "2027-01-01", "2027-01-31",
+                receitas, despesas, resultado, receitasPendentes, despesasPendentes, receitasVencidas, despesasVencidas);
+        var valores = lerIndicadores(consultaResumo("2027").param("mes", "1"));
+        var entradas = somarPorTipo(caixa, "RECEITA");
+        var saidas = somarPorTipo(caixa, "DESPESA");
+        var somas = List.of(entradas, saidas, entradas.subtract(saidas),
+                somarPorTipo(abertas, "RECEITA"), somarPorTipo(abertas, "DESPESA"),
+                somarPorTipo(atrasadas, "RECEITA"), somarPorTipo(atrasadas, "DESPESA"));
+        for (int i = 0; i < somas.size(); i++) {
+            assertThat(valores.get(i)).isEqualByComparingTo(somas.get(i));
+        }
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    private List<UUID> idsDaConsulta(MockHttpServletRequestBuilder consulta) throws Exception {
+        return idsDaPagina(percorrerPaginas(consulta));
+    }
+
+    private List<Map<String, Object>> percorrerPaginas(MockHttpServletRequestBuilder consulta) throws Exception {
+        var requisicao = consulta.param("tamanho", "1").buildRequest(context.getServletContext());
+        var primeira = lerResposta(consulta);
+        int total = primeira.read("$.totalElementos");
+        int totalPaginas = primeira.read("$.totalPaginas");
+        assertThat(totalPaginas).isEqualTo(total);
+        var registros = new ArrayList<Map<String, Object>>();
+        registros.addAll(primeira.<List<Map<String, Object>>>read("$.conteudo"));
+        for (int pagina = 1; pagina < totalPaginas; pagina++) {
+            var proxima = get(requisicao.getRequestURI()).header("Authorization", "Bearer " + token);
+            requisicao.getParameterMap().forEach(proxima::param);
+            var paginaAtual = lerResposta(proxima.param("pagina", Integer.toString(pagina)));
+            assertThat(paginaAtual.<Integer>read("$.numeroPagina")).isEqualTo(pagina);
+            assertThat(paginaAtual.<Integer>read("$.totalElementos")).isEqualTo(total);
+            registros.addAll(paginaAtual.<List<Map<String, Object>>>read("$.conteudo"));
+        }
+        assertThat(registros).hasSize(total);
+        assertThat(idsDaPagina(registros)).doesNotHaveDuplicates();
+        return registros;
+    }
+
+    private com.jayway.jsonpath.DocumentContext lerResposta(MockHttpServletRequestBuilder consulta) throws Exception {
+        return JsonPath.parse(mvc.perform(consulta).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+
+    private List<BigDecimal> lerIndicadores(MockHttpServletRequestBuilder consulta) throws Exception {
+        var resposta = lerResposta(consulta);
+        return List.of("receitasRecebidas", "despesasPagas", "resultado", "receitasPendentes", "despesasPendentes",
+                        "receitasVencidas", "despesasVencidas").stream()
+                .map(campo -> new BigDecimal(resposta.<Number>read("$." + campo).toString())).toList();
+    }
+
+    private static List<UUID> idsDaPagina(List<Map<String, Object>> registros) {
+        return registros.stream().map(registro -> UUID.fromString((String) registro.get("id"))).toList();
+    }
+
+    private static BigDecimal somarPorTipo(List<Map<String, Object>> registros, String tipo) {
+        return registros.stream().filter(registro -> tipo.equals(registro.get("tipo")))
+                .map(registro -> new BigDecimal(registro.get("valor").toString())).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     private java.util.List<Map<String, Object>> estadoDaListagemTemporal() {
