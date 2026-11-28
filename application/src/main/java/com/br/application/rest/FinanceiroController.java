@@ -18,7 +18,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.RequestParam;
 import com.br.core.domain.enums.TipoLancamentoFinanceiro;
 import com.br.core.domain.enums.BaseDataFinanceira;
-import com.br.core.domain.enums.TipoDeCusto;
 import com.br.core.domain.enums.SituacaoFinanceira;
 import com.br.core.domain.model.Pagina;
 import com.br.usecase.financeiro.ListarLancamentosFinanceirosUseCase;
@@ -34,6 +33,10 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import java.util.List;
 import java.net.URI;
 import java.util.UUID;
+
+import static com.br.application.rest.ParametrosConsultaFinanceira.inteiroOpcional;
+import static com.br.application.rest.ParametrosConsultaFinanceira.referenciaOpcional;
+import static com.br.application.rest.ParametrosConsultaFinanceira.tipoDeCustoOpcional;
 
 @RestController
 @RequestMapping("/api/v1/financeiro/lancamentos")
@@ -88,42 +91,12 @@ public class FinanceiroController {
                 resultado.tamanhoPagina(), resultado.totalElementos(), resultado.totalPaginas()));
     }
 
-    private static Integer inteiroOpcional(String valor, String nome) {
-        if (valor == null) return null;
-        try {
-            return Integer.valueOf(valor);
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("Informe um número inteiro para " + nome + ".");
-        }
-    }
-
     private static BaseDataFinanceira baseDataOpcional(String valor) {
         if (valor == null) return null;
         try {
             return BaseDataFinanceira.valueOf(valor);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("Base temporal inválida. Use REFERENCIA ou EFETIVACAO.");
-        }
-    }
-
-    private static TipoDeCusto tipoDeCustoOpcional(String valor) {
-        if (valor == null) return null;
-        try {
-            return TipoDeCusto.valueOf(valor);
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("Tipo de centro de custo inválido.");
-        }
-    }
-
-    private static UUID referenciaOpcional(String valor) {
-        if (valor == null) return null;
-        try {
-            var uuid = UUID.fromString(valor);
-            // O parser Java também aceita alguns grupos abreviados.
-            if (!uuid.toString().equalsIgnoreCase(valor)) throw new IllegalArgumentException();
-            return uuid;
-        } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("UUID da referência do centro de custo inválido.");
         }
     }
 

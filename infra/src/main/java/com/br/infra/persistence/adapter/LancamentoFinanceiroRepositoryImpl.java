@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.jdbc.core.JdbcTemplate;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 import com.br.core.domain.enums.BaseDataFinanceira;
@@ -53,6 +54,28 @@ public class LancamentoFinanceiroRepositoryImpl implements LancamentoFinanceiroR
         } else {
             resultado = repository.listarAtivosPorReferencia(periodo.inicio(), periodo.fim(), tipo, situacao, categoria, tipoDeCusto, referenciaId, paginacao);
         }
+        return mapearPagina(resultado);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Pagina<LancamentoFinanceiro> consultarPendencias(int pagina, int tamanho,
+            FiltroLancamentoFinanceiro filtro, LocalDate hoje, Boolean vencidas) {
+        var paginacao = PageRequest.of(pagina, tamanho);
+        var periodo = filtro.periodo();
+        var tipo = filtro.tipo() == null ? null : filtro.tipo().name();
+        var categoria = filtro.categoria() == null ? null : ((Enum<?>) filtro.categoria()).name();
+        var tipoDeCusto = filtro.tipoDeCusto() == null ? null : filtro.tipoDeCusto().name();
+        var referencia = filtro.referenciaId();
+
+        var resultado = periodo == null
+                ? repository.consultarPendencias(tipo, categoria, tipoDeCusto, referencia, hoje, vencidas, paginacao)
+                : repository.consultarPendenciasPorReferencia(periodo.inicio(), periodo.fim(), tipo, categoria,
+                        tipoDeCusto, referencia, hoje, vencidas, paginacao);
+        return mapearPagina(resultado);
+    }
+
+    private Pagina<LancamentoFinanceiro> mapearPagina(Page<DespesaEntity> resultado) {
         return new Pagina<>(resultado.getContent().stream().map(mapper::toDomain).toList(),
                 resultado.getNumber(), resultado.getSize(), resultado.getTotalElements(), resultado.getTotalPages());
     }

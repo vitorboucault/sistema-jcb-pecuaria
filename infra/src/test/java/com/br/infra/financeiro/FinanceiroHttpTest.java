@@ -17,11 +17,14 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 import com.br.core.domain.enums.TipoDeCusto;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
@@ -31,6 +34,7 @@ import java.util.LinkedHashMap;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -38,6 +42,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Transactional
 public class FinanceiroHttpTest {
     private static final String URL = "/api/v1/financeiro/lancamentos";
+    private static final String URL_PENDENCIAS = "/api/v1/financeiro/pendencias";
+    @MockitoBean(name = "relogioFinanceiro")
+    private Clock relogioFinanceiro;
+
     private final WebApplicationContext context;
     protected final JdbcTemplate jdbc;
     private final EntityManager entityManager;
@@ -891,6 +899,125 @@ public class FinanceiroHttpTest {
                 """, id, tipo, LocalDate.parse(referencia), categoria, centro, referenciaId,
                 efetivacao == null ? "PENDENTE" : "EFETIVADO",
                 efetivacao == null ? null : LocalDate.parse(efetivacao));
+        return id;
+    }
+
+    @Test
+    @DisplayName("@spec:AC-709 Lista pendências de todos os exercícios e classifica vencidas na data de Bahia")
+    void classificaPendenciasSemPeriodo() throws Exception {
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T03:00:00Z"));
+        var antiga = inserirConta(1, "DESPESA", "ENERGIA", "GERAL", null, "2023-12-31", "2025-01-31", null);
+        var hoje = inserirConta(2, "RECEITA", "VENDA_LEITE", "GERAL", null, "2025-02-01", "2025-02-01", null);
+        var empate = inserirConta(3, "DESPESA", "ENERGIA", "GERAL", null, "2025-01-01", "2025-02-01", null);
+        var futura = inserirConta(4, "RECEITA", "VENDA_LEITE", "GERAL", null, "2025-02-01", "2025-02-02", null);
+        var semVencimento = inserirConta(5, "DESPESA", "ENERGIA", "GERAL", null, "2025-01-31", null, null);
+        inserirConta(6, "RECEITA", "VENDA_LEITE", "GERAL", null, "2024-01-01", "2024-01-02", "2024-01-02");
+        var excluida = inserirConta(7, "DESPESA", "ENERGIA", "GERAL", null, "2024-01-01", "2024-01-02", null);
+        jdbc.update("update transacao_financeira set excluido_em=current_timestamp, versao=2 where id=?", excluida);
+        var antes = estadoDaListagemTemporal();
+
+        verificaPendencias(consultaPendencias(), antiga, hoje, empate, futura, semVencimento)
+                .andExpect(jsonPath("$.numeroPagina").value(0)).andExpect(jsonPath("$.tamanhoPagina").value(20));
+        verificaPendencias(consultaPendencias().param("vencidas", "true"), antiga);
+        verificaPendencias(consultaPendencias().param("vencidas", "FALSE"), hoje, empate, futura, semVencimento);
+        verificaPendencias(consultaPendencias().param("tipo", "RECEITA"), hoje, futura);
+        verificaPendencias(consultaPendencias().param("tipo", "DESPESA"), antiga, empate, semVencimento);
+        verificaPendencias(consultaPendencias().param("ano", "2025").param("mes", "1"), empate, semVencimento);
+        verificaPendencias(consultaPendencias().param("ano", "2025"), hoje, empate, futura, semVencimento);
+        verificaPendencias(consultaPendencias().param("ano", "2022")).andExpect(jsonPath("$.totalPaginas").value(0));
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    @Test
+    @DisplayName("@spec:AC-709 Muda o resultado de ontem para vencido quando o dia vira em Bahia")
+    void mudaVencimentoNaMeiaNoiteDaFazenda() throws Exception {
+        var id = inserirConta(1, "RECEITA", "VENDA_LEITE", "GERAL", null, "2024-12-31", "2025-01-31", null);
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T02:59:59Z"));
+        verificaPendencias(consultaPendencias().param("vencidas", "true"));
+        verificaPendencias(consultaPendencias().param("vencidas", "false"), id);
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T03:00:00Z"));
+        verificaPendencias(consultaPendencias().param("vencidas", "true"), id);
+        verificaPendencias(consultaPendencias().param("vencidas", "false"));
+    }
+
+    @Test
+    @DisplayName("@spec:AC-709 Pagina por vencimento e UUID com filtros combinados no banco")
+    void paginaPendenciasPorCategoriaECentro() throws Exception {
+        when(relogioFinanceiro.instant()).thenReturn(Instant.parse("2025-02-01T03:00:00Z"));
+        var centro = new UUID(1, 1);
+        var ids = java.util.List.of(
+                inserirConta(1, "DESPESA", "NUTRICAO", "LOTE", centro, "2025-01-01", "2025-01-15", null),
+                inserirConta(2, "DESPESA", "NUTRICAO", "LOTE", centro, "2025-01-31", "2025-01-15", null),
+                inserirConta(3, "DESPESA", "NUTRICAO", "LOTE", centro, "2025-01-03", null, null),
+                inserirConta(4, "DESPESA", "NUTRICAO", "LOTE", centro, "2025-01-04", null, null));
+        inserirConta(5, "DESPESA", "SANIDADE", "LOTE", centro, "2025-01-01", "2025-01-15", null);
+        inserirConta(6, "DESPESA", "NUTRICAO", "ANIMAL", centro, "2025-01-01", "2025-01-15", null);
+        inserirConta(7, "DESPESA", "NUTRICAO", "LOTE", new UUID(1, 2), "2025-01-01", "2025-01-15", null);
+        inserirConta(8, "DESPESA", "NUTRICAO", "LOTE", centro, "2024-12-31", "2025-01-15", null);
+        inserirConta(9, "DESPESA", "NUTRICAO", "LOTE", centro, "2025-02-01", "2025-01-15", null);
+        var antes = estadoDaListagemTemporal();
+
+        for (int pagina = 0; pagina < ids.size(); pagina++) {
+            mvc.perform(consultaPendencias().param("ano", "2025").param("mes", "1").param("categoria", "NUTRICAO")
+                            .param("tipoDeCusto", "LOTE").param("referenciaId", centro.toString())
+                            .param("tamanho", "1").param("pagina", Integer.toString(pagina)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.numeroPagina").value(pagina))
+                    .andExpect(jsonPath("$.totalElementos").value(4)).andExpect(jsonPath("$.totalPaginas").value(4))
+                    .andExpect(jsonPath("$.conteudo.length()").value(1))
+                    .andExpect(jsonPath("$.conteudo[0].id").value(ids.get(pagina).toString()));
+        }
+        verificaPendencias(consultaPendencias().param("ano", "2025").param("mes", "1").param("categoria", "NUTRICAO")
+                .param("tipoDeCusto", "LOTE").param("referenciaId", centro.toString()).param("vencidas", "true"),
+                ids.get(0), ids.get(1));
+        assertThat(estadoDaListagemTemporal()).isEqualTo(antes);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"vencidas,sim", "vencidas,''", "vencidas,1", "ano,0", "ano,10000", "ano,''", "ano,abc",
+            "mes,1", "tipo,OUTRO", "categoria,OUTRA", "categoria,''", "tipoDeCusto,OUTRO", "tipoDeCusto,''",
+            "referenciaId,invalido", "referenciaId,''", "referenciaId,10000000-0000-0000-0000-000000000001",
+            "pagina,-1", "tamanho,0", "tamanho,101"})
+    void rejeitaParametrosDePendenciasInvalidos(String parametro, String valor) throws Exception {
+        mvc.perform(consultaPendencias().param(parametro, valor))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.status").value(400));
+    }
+
+    @Test
+    void rejeitaCombinacoesInvalidasNasPendencias() throws Exception {
+        mvc.perform(consultaPendencias().param("ano", "2025").param("mes", "13")).andExpect(status().isBadRequest());
+        mvc.perform(consultaPendencias().param("tipo", "RECEITA").param("categoria", "NUTRICAO"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(consultaPendencias().param("tipoDeCusto", "GERAL").param("referenciaId", new UUID(1, 1).toString()))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void exigeJwtParaPendencias() throws Exception {
+        mvc.perform(get(URL_PENDENCIAS).param("vencidas", "true")).andExpect(status().isUnauthorized());
+    }
+
+    private MockHttpServletRequestBuilder consultaPendencias() {
+        return get(URL_PENDENCIAS).header("Authorization", "Bearer " + token);
+    }
+
+    private org.springframework.test.web.servlet.ResultActions verificaPendencias(
+            MockHttpServletRequestBuilder consulta, UUID... ids) throws Exception {
+        var resposta = mvc.perform(consulta).andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElementos").value(ids.length))
+                .andExpect(jsonPath("$.conteudo.length()").value(ids.length));
+        for (int i = 0; i < ids.length; i++) {
+            resposta.andExpect(jsonPath("$.conteudo[" + i + "].id").value(ids[i].toString()))
+                    .andExpect(jsonPath("$.conteudo[" + i + "].situacao").value("PENDENTE"));
+        }
+        return resposta;
+    }
+
+    private UUID inserirConta(int numero, String tipo, String categoria, String centro, UUID referenciaCentro,
+            String referencia, String vencimento, String efetivacao) {
+        var id = inserirLancamentoComCentro(numero, tipo, categoria, centro, referenciaCentro, referencia, efetivacao);
+        if (vencimento != null) {
+            jdbc.update("update transacao_financeira set data_vencimento=? where id=?", LocalDate.parse(vencimento), id);
+        }
         return id;
     }
 

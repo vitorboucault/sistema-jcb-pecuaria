@@ -63,6 +63,44 @@ public interface SpringDataDespesaRepository extends JpaRepository<DespesaEntity
             @Param("tipo") String tipo, @Param("situacao") String situacao, @Param("categoria") String categoria,
             @Param("tipoDeCusto") String tipoDeCusto, @Param("referenciaId") UUID referenciaId, Pageable pageable);
 
+    @Query("""
+            SELECT d FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND d.situacao = 'PENDENTE'
+              AND (:tipo IS NULL OR d.tipo = :tipo)
+              AND (:categoria IS NULL OR d.categoria = :categoria)
+              AND (:tipoDeCusto IS NULL OR d.tipoCentroCusto = :tipoDeCusto)
+              AND (:referenciaId IS NULL OR d.centroCustoId = :referenciaId)
+              AND (:vencidas IS NULL
+                OR (:vencidas = TRUE AND d.dataVencimento < :hoje)
+                OR (:vencidas = FALSE AND (d.dataVencimento IS NULL OR d.dataVencimento >= :hoje)))
+            ORDER BY d.dataVencimento ASC NULLS LAST, d.id ASC
+            """)
+    Page<DespesaEntity> consultarPendencias(
+            @Param("tipo") String tipo, @Param("categoria") String categoria, @Param("tipoDeCusto") String tipoDeCusto,
+            @Param("referenciaId") UUID referenciaId, @Param("hoje") LocalDate hoje,
+            @Param("vencidas") Boolean vencidas, Pageable pageable);
+
+    @Query("""
+            SELECT d FROM DespesaEntity d
+            WHERE d.excluidoEm IS NULL
+              AND d.situacao = 'PENDENTE'
+              AND (:tipo IS NULL OR d.tipo = :tipo)
+              AND (:categoria IS NULL OR d.categoria = :categoria)
+              AND (:tipoDeCusto IS NULL OR d.tipoCentroCusto = :tipoDeCusto)
+              AND (:referenciaId IS NULL OR d.centroCustoId = :referenciaId)
+              AND (:vencidas IS NULL
+                OR (:vencidas = TRUE AND d.dataVencimento < :hoje)
+                OR (:vencidas = FALSE AND (d.dataVencimento IS NULL OR d.dataVencimento >= :hoje)))
+              AND d.dataTransacao BETWEEN :inicio AND :fim
+            ORDER BY d.dataVencimento ASC NULLS LAST, d.id ASC
+            """)
+    Page<DespesaEntity> consultarPendenciasPorReferencia(
+            @Param("inicio") LocalDate inicio, @Param("fim") LocalDate fim,
+            @Param("tipo") String tipo, @Param("categoria") String categoria, @Param("tipoDeCusto") String tipoDeCusto,
+            @Param("referenciaId") UUID referenciaId, @Param("hoje") LocalDate hoje,
+            @Param("vencidas") Boolean vencidas, Pageable pageable);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT d FROM DespesaEntity d WHERE d.id = :id")
     Optional<DespesaEntity> buscarPorIdParaAtualizacao(@Param("id") UUID id);

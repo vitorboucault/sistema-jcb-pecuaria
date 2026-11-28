@@ -5,12 +5,17 @@ import com.br.core.domain.model.ResultadoCadastroFinanceiro;
 import com.br.core.domain.model.Pagina;
 import com.br.core.domain.model.FiltroLancamentoFinanceiro;
 
+import java.time.LocalDate;
 import java.util.Optional;
 import java.util.UUID;
 
 public interface LancamentoFinanceiroRepository {
     /** Somente ativos, por data da base decrescente e UUID crescente. Sem período, usa referência. */
     Pagina<LancamentoFinanceiro> listar(int pagina, int tamanho, FiltroLancamentoFinanceiro filtro);
+
+    /** Pendências ativas por vencimento crescente, nulos ao final e UUID crescente. */
+    Pagina<LancamentoFinanceiro> consultarPendencias(int pagina, int tamanho,
+            FiltroLancamentoFinanceiro filtro, LocalDate hoje, Boolean vencidas);
 
     void salvar(LancamentoFinanceiro lancamento);
 
