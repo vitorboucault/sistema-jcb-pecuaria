@@ -7,15 +7,15 @@ import { RecuperacaoConfirmacao } from '../components/RecuperacaoConfirmacao';
 import { ConfirmacaoFinanceiraModal } from '../components/ConfirmacaoFinanceiraModal';
 import { categorias } from '../cadastroFinanceiro';
 import { LancamentoModalForm } from '../components/LancamentoModalForm';
+import { FiltrosFinanceiros } from '../components/FiltrosFinanceiros';
 import { financeiroService } from '../api/financeiroService';
-import type { LancamentoFinanceiro, ConsultaLancamentos, PaginaLancamentos } from '../types';
+import type { LancamentoFinanceiro, ConsultaLancamentos, FiltrosLancamentos, PaginaLancamentos } from '../types';
 
 const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const dataCivil = (data: string): string => data.split('-').reverse().join('/');
-const campo = 'mt-2 w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2.5 text-sm text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500';
 const botao = 'inline-flex items-center justify-center gap-2 rounded-lg border border-stone-700 px-4 py-2.5 text-sm font-medium hover:bg-stone-800 focus-visible:outline-2 focus-visible:outline-amber-500 disabled:opacity-40 disabled:cursor-not-allowed';
 
-type Consulta = ConsultaLancamentos & { tentativa: number };
+type Consulta = Pick<ConsultaLancamentos, 'pagina' | 'tamanho'> & { filtros: FiltrosLancamentos; tentativa: number };
 interface Resultado {
     consulta: Consulta;
     dados?: PaginaLancamentos;
@@ -41,16 +41,22 @@ export const FinanceiroPage = () => {
     const [confirmado, setConfirmado] = useState<LancamentoFinanceiro | null>(null);
     const [modalAberto, setModalAberto] = useState(false);
     const [cadastrado, setCadastrado] = useState<LancamentoFinanceiro | null>(null);
-    const [consulta, setConsulta] = useState<Consulta>({ pagina: 0, tamanho: 20, tentativa: 0 });
+    const [consulta, setConsulta] = useState<Consulta>({ pagina: 0, tamanho: 20, filtros: {}, tentativa: 0 });
     const [resultado, setResultado] = useState<Resultado | null>(null);
     const carregando = resultado?.consulta !== consulta;
     const dados = carregando ? undefined : resultado?.dados;
     const erro = carregando ? undefined : resultado?.erro;
 
+    const filtrosAplicados = consulta.filtros;
+    const temFiltros = Object.keys(filtrosAplicados).length > 0;
+    const porEfetivacao = filtrosAplicados.baseData === 'EFETIVACAO';
+    const colunas = ['Descrição', 'Tipo', 'Categoria', 'Referência', ...(porEfetivacao ? ['Efetivação'] : []),
+        'Situação', 'Valor', 'Ações'];
+
     useEffect(() => {
         const controller = new AbortController();
-        const { pagina, tamanho, tipo, situacao } = consulta;
-        void financeiroService.listar({ pagina, tamanho, tipo, situacao }, controller.signal)
+        const { pagina, tamanho, filtros } = consulta;
+        void financeiroService.listar({ pagina, tamanho, ...filtros }, controller.signal)
             .then((dados) => {
                 if (controller.signal.aborted) return;
                 // Ajusta a página se registros tiverem sido removidos entre duas leituras.
@@ -111,12 +117,12 @@ export const FinanceiroPage = () => {
                 setConfirmando(null); setConfirmado(l); setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
             }} />}
             {confirmado && <div role="status" className="rounded border border-emerald-800 p-4 text-emerald-300">{confirmado.tipo === 'DESPESA' ? 'Pagamento confirmado.' : 'Recebimento confirmado.'}
-                {consulta.situacao === 'PENDENTE' && <p>O lançamento deixa de aparecer no filtro de pendentes.</p>}
+                {filtrosAplicados.situacao === 'PENDENTE' && <p>O lançamento deixa de aparecer no filtro de pendentes.</p>}
             </div>}
             {cadastrado && <div role="status" className="rounded-xl border border-emerald-800 bg-emerald-950/40 p-4 text-sm text-emerald-300">
                 {cadastrado.excluidoEm ? 'A API identificou esta operação como já cadastrada e excluída. Nenhum novo lançamento foi criado.' : 'Lançamento cadastrado com sucesso.'}
                 <p className="mt-1">A exibição segue os filtros e a página selecionados.</p>
-                {((consulta.tipo && consulta.tipo !== cadastrado.tipo) || (consulta.situacao && consulta.situacao !== cadastrado.situacao) || consulta.pagina > 0) &&
+                {(temFiltros || consulta.pagina > 0) &&
                     <p className="mt-1">Os filtros atuais ou a página selecionada podem ocultar o lançamento cadastrado.</p>}
             </div>}
             <LancamentoModalForm onRecuperado={(l) => { setRecuperado(l); setModalAberto(false); setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 })); }} onRetomar={() => setModalAberto(true)} isOpen={modalAberto} onClose={() => setModalAberto(false)} onCadastrado={(lancamento) => {
@@ -125,30 +131,8 @@ export const FinanceiroPage = () => {
                 setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }));
             }} />
 
-            <div className="grid gap-4 rounded-xl border border-stone-800 bg-stone-900 p-4 sm:grid-cols-2">
-                <label className="text-sm font-medium text-stone-300" htmlFor="financeiro-tipo">Tipo
-                    <select id="financeiro-tipo" className={campo} value={consulta.tipo ?? ''} onChange={(e) => {
-                        const tipo = e.target.value;
-                        setConsulta((atual) => ({ ...atual, pagina: 0,
-                            tipo: tipo === 'RECEITA' || tipo === 'DESPESA' ? tipo : undefined }));
-                    }}>
-                        <option value="">Todos os tipos</option>
-                        <option value="RECEITA">Receitas</option>
-                        <option value="DESPESA">Despesas</option>
-                    </select>
-                </label>
-                <label className="text-sm font-medium text-stone-300" htmlFor="financeiro-situacao">Situação
-                    <select id="financeiro-situacao" className={campo} value={consulta.situacao ?? ''} onChange={(e) => {
-                        const situacao = e.target.value;
-                        setConsulta((atual) => ({ ...atual, pagina: 0,
-                            situacao: situacao === 'PENDENTE' || situacao === 'EFETIVADO' ? situacao : undefined }));
-                    }}>
-                        <option value="">Todas as situações</option>
-                        <option value="PENDENTE">Pendentes</option>
-                        <option value="EFETIVADO">Pagos / Recebidos</option>
-                    </select>
-                </label>
-            </div>
+            <FiltrosFinanceiros aplicados={filtrosAplicados}
+                onAplicar={filtros => setConsulta(atual => ({ ...atual, filtros, pagina: 0 }))} />
 
             <section aria-label="Lançamentos financeiros" aria-busy={carregando} className="overflow-hidden rounded-xl border border-stone-800 bg-stone-900">
                 {carregando && <p role="status" className="p-10 text-center text-sm text-emerald-400">Carregando lançamentos...</p>}
@@ -157,14 +141,14 @@ export const FinanceiroPage = () => {
                     <button className={botao} onClick={() => setConsulta((atual) => ({ ...atual, tentativa: atual.tentativa + 1 }))}>Tentar novamente</button>
                 </div>}
                 {dados && dados.conteudo.length === 0 && <p role="status" className="p-10 text-center text-stone-400">
-                    {consulta.tipo || consulta.situacao ? 'Nenhum lançamento encontrado para os filtros selecionados.' : 'Nenhum lançamento financeiro cadastrado.'}
+                    {temFiltros ? 'Nenhum lançamento encontrado para os filtros selecionados.' : 'Nenhum lançamento financeiro cadastrado.'}
                 </p>}
                 {dados && dados.conteudo.length > 0 && <>
                     <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tabela de lançamentos">
                         <table className="w-full text-left text-sm">
-                            <caption className="sr-only">Receitas e despesas, ordenadas pela data de referência mais recente</caption>
+                            <caption className="sr-only">Receitas e despesas, ordenadas pela data de {porEfetivacao ? 'efetivação' : 'referência'} mais recente</caption>
                             <thead className="border-b border-stone-800 bg-stone-950/50 text-xs uppercase tracking-wider text-stone-400">
-                                <tr>{['Descrição', 'Tipo', 'Categoria', 'Referência', 'Situação', 'Valor', 'Ações'].map((titulo) =>
+                                <tr>{colunas.map((titulo) =>
                                     <th key={titulo} scope="col" className={`whitespace-nowrap px-5 py-4 ${titulo === 'Valor' ? 'text-right' : ''}`}>{titulo}</th>)}</tr>
                             </thead>
                             <tbody className="divide-y divide-stone-800">
@@ -173,6 +157,11 @@ export const FinanceiroPage = () => {
                                     <td className="px-5 py-4 text-stone-300">{lancamento.tipo === 'RECEITA' ? 'Receita' : 'Despesa'}</td>
                                     <td className="whitespace-nowrap px-5 py-4 text-stone-300">{categorias[lancamento.categoria]}</td>
                                     <td className="whitespace-nowrap px-5 py-4 text-stone-300"><time dateTime={lancamento.dataReferencia}>{dataCivil(lancamento.dataReferencia)}</time></td>
+                                    {porEfetivacao && <td className="whitespace-nowrap px-5 py-4 text-stone-300">
+                                        {lancamento.dataEfetivacao
+                                            ? <time dateTime={lancamento.dataEfetivacao}>{dataCivil(lancamento.dataEfetivacao)}</time>
+                                            : '—'}
+                                    </td>}
                                     <td className="px-5 py-4"><span className={`inline-block rounded-full border px-2.5 py-1 text-xs font-medium ${lancamento.situacao === 'PENDENTE'
                                         ? 'border-amber-800 bg-amber-950/60 text-amber-300' : 'border-emerald-800 bg-emerald-950/60 text-emerald-400'}`}>
                                         {lancamento.situacao === 'PENDENTE' ? 'Pendente' : lancamento.tipo === 'DESPESA' ? 'Pago' : 'Recebido'}

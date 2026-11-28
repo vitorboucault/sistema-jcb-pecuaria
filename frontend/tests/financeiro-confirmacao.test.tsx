@@ -7,7 +7,7 @@ import { RecuperacaoConfirmacao } from '../src/features/financeiro/components/Re
 import { ConfirmacaoFinanceiraModal } from '../src/features/financeiro/components/ConfirmacaoFinanceiraModal';
 import { FinanceiroPage } from '../src/features/financeiro/pages/FinanceiroPage';
 import { guardarTentativa } from '../src/features/financeiro/tentativaCadastro';
-import type { LancamentoFinanceiro } from '../src/features/financeiro/types';
+import type { ConsultaLancamentos, LancamentoFinanceiro } from '../src/features/financeiro/types';
 const base: LancamentoFinanceiro = { id: '10000000-0000-0000-0000-000000000001', chaveOperacao: '20000000-0000-0000-0000-000000000001', tipo: 'DESPESA', descricao: 'Energia', valor: 100, categoria: 'ENERGIA', situacao: 'PENDENTE', versao: 2, dataReferencia: '2025-01-01', dataEfetivacao: null, dataVencimento: null, tipoDeCusto: 'GERAL', referenciaId: null, criadoEm: null, criadoPor: null, atualizadoEm: null, atualizadoPor: null, excluidoEm: null, origemId: null, origemTipo: null };
 const original = api.defaults.adapter;
 beforeEach(() => { sessionStorage.clear(); });
@@ -108,18 +108,43 @@ it.each([400, 404])('@spec:AC-731 @spec:AC-733 informa erro HTTP %i sem anunciar
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
     expect((await screen.findByRole('alert')).textContent).toContain(status === 400 ? 'Dados inválidos' : 'não está disponível'); expect(sucesso).not.toHaveBeenCalled();
 });
-it('@spec:AC-732 listagem mostra ações apenas para pendentes e recarrega com filtro preservado', async () => {
-    let feito = false; const pedidos: string[] = [];
-    api.defaults.adapter = async (config) => {
-        pedidos.push(config.url ?? '');
-        if (config.method === 'post') { feito = true; return { data: { ...base, situacao: 'EFETIVADO' }, status: 200, statusText: '', config, headers: {} }; }
-        return { data: { conteudo: feito ? [{ ...base, situacao: 'EFETIVADO' }] : [base], numeroPagina: 0, tamanhoPagina: 20, totalElementos: 1, totalPaginas: 1 }, status: 200, statusText: '', config, headers: {} };
+it.each([
+    ['DESPESA', 'pagamento', 'Pagamento confirmado.', 'Pago', 'ENERGIA'],
+    ['RECEITA', 'recebimento', 'Recebimento confirmado.', 'Recebido', 'VENDA_LEITE'],
+] as const)('@spec:AC-732 @spec:AC-710 listagem recarrega filtros aplicados após confirmar %s', async (tipo, acao, sucesso, rotulo, categoria) => {
+    let registro = { ...base, tipo, categoria };
+    const consultas: ConsultaLancamentos[] = [];
+    const mutacoes: string[] = [];
+    api.defaults.adapter = async config => {
+        if (config.method === 'post') {
+            mutacoes.push(config.url ?? '');
+            registro = { ...registro, situacao: 'EFETIVADO', dataEfetivacao: '2025-01-02' };
+            return { data: registro, status: 200, statusText: 'OK', config, headers: {} };
+        }
+        const consulta = config.params as ConsultaLancamentos;
+        consultas.push(consulta);
+        const conteudo = !consulta.situacao || consulta.situacao === registro.situacao ? [registro] : [];
+        return { data: { conteudo, numeroPagina: 0, tamanhoPagina: 20, totalElementos: conteudo.length, totalPaginas: conteudo.length },
+            status: 200, statusText: 'OK', config, headers: {} };
     };
     const user = userEvent.setup(); render(<FinanceiroPage />);
-    await user.click(await screen.findByRole('button', { name: 'Registrar pagamento' }));
+    const nomeAcao = `Registrar ${acao}`;
+    await screen.findByRole('button', { name: nomeAcao });
+    await user.type(screen.getByLabelText('Ano'), '2025');
+    await user.selectOptions(screen.getByLabelText('Categoria'), categoria);
+    await user.selectOptions(screen.getByLabelText('Situação'), 'PENDENTE');
+    await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+    await user.clear(screen.getByLabelText('Ano'));
+    await user.click(await screen.findByRole('button', { name: nomeAcao }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar' }));
-    await screen.findByText('Pagamento confirmado.'); await screen.findByText('Pago');
-    expect(screen.queryByRole('button', { name: 'Registrar pagamento' })).toBeNull(); expect(pedidos.filter(p => p === 'v1/financeiro/lancamentos')).toHaveLength(2);
+    await screen.findByText(sucesso);
+    await screen.findByText('Nenhum lançamento encontrado para os filtros selecionados.');
+    expect(consultas).toHaveLength(3);
+    expect(consultas[2]).toEqual({ pagina: 0, tamanho: 20, ano: 2025, baseData: 'REFERENCIA', categoria, situacao: 'PENDENTE' });
+    expect(mutacoes).toEqual([`v1/financeiro/lancamentos/${base.id}/${tipo === 'DESPESA' ? 'pagar' : 'receber'}`]);
+    await user.click(screen.getByRole('button', { name: 'Limpar filtros' }));
+    await screen.findByText(rotulo);
+    expect(screen.queryByRole('button', { name: nomeAcao })).toBeNull();
 });
 it.each(['DESPESA', 'RECEITA'] as const)('@spec:AC-733 permite fechar %s incerto sem descartar os quatro campos', async (tipo) => {
     const fechar = vi.fn(); api.defaults.adapter = async () => { throw new AxiosError('timeout'); };

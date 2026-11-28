@@ -29,6 +29,17 @@ describe('serviço financeiro com cliente HTTP compartilhado', () => {
         expect(requisicoes[0].headers.Authorization).toBe('Bearer jwt-do-teste');
         expect(requisicoes[0].signal).toBe(controller.signal);
     });
+    it('@spec:AC-710 serializa todos os filtros avançados no endpoint existente', async () => {
+        const referenciaId = '10000000-0000-0000-0000-000000000001';
+        await financeiroService.listar({ pagina: 0, tamanho: 20, ano: 2027, mes: 1, baseData: 'REFERENCIA',
+            tipo: 'DESPESA', situacao: 'PENDENTE', categoria: 'NUTRICAO', tipoDeCusto: 'LOTE', referenciaId });
+        const url = new URL(api.getUri(requisicoes[0]), 'http://localhost');
+        expect(url.pathname).toBe('/api/v1/financeiro/lancamentos');
+        expect(Object.fromEntries(url.searchParams)).toEqual({ pagina: '0', tamanho: '20', ano: '2027', mes: '1',
+            baseData: 'REFERENCIA', tipo: 'DESPESA', situacao: 'PENDENTE', categoria: 'NUTRICAO', tipoDeCusto: 'LOTE', referenciaId });
+        expect(requisicoes).toHaveLength(1);
+        expect(requisicoes[0].headers.Authorization).toBe('Bearer jwt-do-teste');
+    });
     it('@spec:AC-718 omite filtros opcionais sem buscar outras páginas', async () => {
         await financeiroService.listar({ pagina: 0, tamanho: 20 });
         expect(api.getUri(requisicoes[0])).toBe('/api/v1/financeiro/lancamentos?pagina=0&tamanho=20');

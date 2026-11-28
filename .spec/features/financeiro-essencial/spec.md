@@ -556,7 +556,7 @@ Rede/timeout/5xx preservam intenção somente em memória enquanto a página est
 
 Histórico é somente leitura e mostra todos os eventos retornados, em ordem de versão e instante como desempate, com ação, autor, instante local America/Bahia, motivo, versão, origem/exclusão e valores antes/depois. Correções destacam campos alterados. Valores usam BRL; datas civis mantêm o dia ISO sem converter fuso; instantes indicam America/Bahia. Valores/autor/motivo/instante ausentes são informados como ausentes, sem inventar dados. JSON bruto não é a interface principal; nada permite editar/apagar evento. Falha de consulta permite atualizar o histórico.
 
-Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. A FIN-005.5 permanece futura. As interfaces sem recorrências seguem os contratos da FIN-004 e avançam após a FIN-004.5, independentemente da FIN-003.
+Nenhuma alteração de backend, domínio, contratos, migrations ou dependências foi necessária. Naquele marco, a integração dos filtros avançados ficou para a FIN-005.5, após a FIN-004.5. As interfaces sem recorrências seguem os contratos da FIN-004, independentemente da FIN-003.
 
 ## FIN-004.1 — Listagem de lançamentos por período
 
@@ -610,6 +610,20 @@ Exemplo:
 
 A integração do frontend pode usar os contratos autenticados de listagem por referência ou efetivação, pendências e vencidos, e resumo mensal ou anual. A listagem e as pendências retornam páginas. O resumo consolida o período inteiro. As consultas refletem o estado atual após cadastro, pagamento, recebimento, correção e exclusão lógica. Lançamentos excluídos continuam acessíveis pelo histórico.
 
-A validação integrada confere os totais do resumo contra as páginas elegíveis e a consolidação anual contra os meses sob a mesma data de consulta. O calendário de vencimento permanece America/Bahia. A FIN-003 permanece no backlog. A próxima entrega é FIN-005.5, integração dos filtros avançados no frontend.
+A validação integrada confere os totais do resumo contra as páginas elegíveis e a consolidação anual contra os meses sob a mesma data de consulta. O calendário de vencimento permanece America/Bahia. A FIN-003 permanece no backlog. Na sequência da validação integrada, a FIN-005.5 usa esses contratos para os filtros avançados do frontend.
 
 A FIN-004 foi encerrada funcionalmente após aprovação dos cenários integrados em H2 e PostgreSQL e do harness completo. A situação formal da T-703 permanece pendente no SDD. As [evidências da FIN-004.5](../../../docs/exec-plans/fin-004-5-validacao-integrada.md) detalham a cobertura e as limitações.
+
+## FIN-005.5 — Filtros avançados na página Financeiro
+
+A página protegida `/financeiro` abre com a listagem global. Os controles mostram o rascunho e indicam alterações por aplicar. Aplicar filtros consulta a primeira página com a combinação escolhida. Limpar filtros restaura a consulta global e limpa os controles.
+
+Ano vazio representa todos os anos. Mês e base temporal só ficam disponíveis com ano válido. A base padrão ao informar ano é referência. O filtro de categoria usa categorias compatíveis com o tipo selecionado. Com tipo livre, mostra categorias de receitas e despesas. Alterar o tipo limpa uma categoria incompatível.
+
+ANIMAL, LOTE e PASTO aceitam todos os registros do tipo, um registro selecionado na lista paginada ou um UUID histórico informado explicitamente. Trocar o tipo de centro limpa a referência e reinicia o seletor. GERAL e todos os centros ficam sem referência. Cadastro e correção seguem com seleção de centro obrigatória quando aplicável.
+
+O GET `/api/v1/financeiro/lancamentos` usa o contrato da FIN-004.1 e FIN-004.2. Envia a página e o tamanho e, quando aplicáveis, ano, mês, baseData, tipo, situação, categoria, tipoDeCusto e referenciaId. A lista mostra os resultados do servidor. Na base de efetivação mostra Efetivação ao lado de Referência. Vazio global, ausência de correspondências, carregamento e falha de consulta têm mensagens próprias.
+
+Atualizar, paginar e recarregar após cadastro, pagamento, recebimento, correção ou exclusão usam os filtros aplicados. Se a página se tornar inválida, a tela consulta a última disponível. As consultas obsoletas são canceladas. A confirmação da operação permanece válida mesmo se o registro sair dos filtros ou se a recarga falhar.
+
+Contas a pagar e a receber na interface ficam para a FIN-005.6. Recorrências permanecem no backlog.

@@ -151,8 +151,16 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         await user.click(modal().getByRole('button', { name: 'Cancelar' })); expect(screen.queryByRole('dialog')).toBeNull(); expect(deletes).toHaveLength(0);
     });
     it('@spec:AC-740 @spec:AC-741 exclusão lógica 204 mantém acesso ao histórico fora da lista ativa', async () => {
-        const user = await abrir('Excluir'); await excluir(user); await screen.findByText(/Exclusão lógica confirmada/);
-        await screen.findByText('Nenhum lançamento financeiro cadastrado.');
+        render(<FinanceiroPage />); const user = userEvent.setup();
+        await screen.findByText('Energia da fazenda');
+        await user.selectOptions(screen.getByLabelText('Centro de custo'), 'GERAL');
+        await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+        await user.click(await screen.findByRole('button', { name: 'Excluir' }));
+        await modal().findByLabelText('Motivo da exclusão');
+        await excluir(user); await screen.findByText(/Exclusão lógica confirmada/);
+        await screen.findByText('Nenhum lançamento encontrado para os filtros selecionados.');
+        expect(requests.filter(r => r.url === 'v1/financeiro/lancamentos').at(-1)?.params)
+            .toEqual({ pagina: 0, tamanho: 20, tipoDeCusto: 'GERAL' });
         expect(deletes).toEqual([{ versao: 2, motivo: 'Lançamento incorreto' }]);
         await user.click(screen.getByRole('button', { name: 'Ver histórico do lançamento excluído' }));
         await modal().findByText(/Exclusão —/); expect(modal().getByText(/Cadastro —/)).toBeDefined();
@@ -379,9 +387,18 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         expect(eventos.filter(e => e.acao === 'EXCLUSAO')).toHaveLength(1);
     });
     it('@spec:AC-743 falha da recarga após sucesso conserva a confirmação e só refaz GET', async () => {
-        const user = await abrir(); mudar('Valor (R$)', '250'); falhaLista = true; await salvar(user);
+        render(<FinanceiroPage />); const user = userEvent.setup();
+        await screen.findByText('Energia da fazenda');
+        await user.selectOptions(screen.getByLabelText('Categoria'), 'ENERGIA');
+        await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+        await user.click(await screen.findByRole('button', { name: 'Editar' }));
+        await modal().findByLabelText('Motivo da correção');
+         mudar('Valor (R$)', '250'); falhaLista = true; await salvar(user);
         await screen.findByText(/Correção confirmada/); await screen.findByText(/Não foi possível carregar os lançamentos/);
-        expect(patches).toHaveLength(1); falhaLista = false;
+        expect(patches).toHaveLength(1);
+        expect(requests.filter(r => r.url === 'v1/financeiro/lancamentos').at(-1)?.params)
+            .toEqual({ pagina: 0, tamanho: 20, categoria: 'ENERGIA' });
+        falhaLista = false;
         await user.click(screen.getByRole('button', { name: 'Tentar novamente' })); await screen.findByRole('table'); expect(patches).toHaveLength(1);
     });
     it('@spec:AC-743 envio simultâneo é bloqueado por trava síncrona', async () => {

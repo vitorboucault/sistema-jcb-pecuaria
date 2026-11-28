@@ -35,7 +35,15 @@ export interface ConsultaLancamentos {
     tamanho: number;
     tipo?: TipoLancamentoFinanceiro;
     situacao?: SituacaoFinanceira;
+    ano?: number;
+    mes?: number;
+    baseData?: 'REFERENCIA' | 'EFETIVACAO';
+    categoria?: CategoriaFinanceira;
+    tipoDeCusto?: TipoCentroFinanceiro;
+    referenciaId?: string;
 }
+
+export type FiltrosLancamentos = Omit<ConsultaLancamentos, 'pagina' | 'tamanho'>;
 
 export type PaginaLancamentos = Pagina<LancamentoFinanceiro>;
 

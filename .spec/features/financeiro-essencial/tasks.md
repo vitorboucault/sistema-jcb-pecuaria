@@ -40,7 +40,7 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-704 — FIN-005 — Frontend do Financeiro Essencial [pendente]
 - Refs: AC-700, AC-703, AC-705, AC-708, AC-709, AC-710, AC-711, AC-712, AC-715
-- Arquivos: frontend/src/routes.tsx
+- Arquivos: frontend/src/routes.tsx, frontend/src/features/financeiro/pages/FinanceiroPage.tsx, frontend/src/features/financeiro/types/index.ts, frontend/src/features/financeiro/components/FiltrosFinanceiros.tsx, frontend/src/features/financeiro/components/CentroFinanceiroSelect.tsx, frontend/tests/financeiro-ui.test.tsx, frontend/tests/financeiro-service.test.ts, frontend/tests/financeiro-cadastro.test.tsx, frontend/tests/financeiro-confirmacao.test.tsx, frontend/tests/financeiro-alteracoes.test.tsx, docs/exec-plans/fin-005-5-filtros-frontend.md
 - Notas: O frontend sem recorrências depende da FIN-002 e dos contratos aplicáveis da FIN-004. Após FIN-004.5, concluir as interfaces não recorrentes, incluindo filtros, pendências e resumo. A FIN-003 está adiada. As interfaces específicas de recorrência ficam no backlog, e os critérios e testes de geração mensal aguardam a FIN-003. As consultas e interfaces sem recorrências não exigem geração mensal prévia.
 
 ## T-706 — FIN-005.1 — Estrutura e listagem financeira [em-andamento]
@@ -244,7 +244,7 @@ Chrome headless sobre build real e fixture HTTP local conferiu edição/históri
 
 Logs /tmp/fin54-{front2,back,postgres,all,audit}.log. git diff --check e whitespace dos arquivos novos aprovados. Auditoria SDD executada: código 1, **216 erros e 94 avisos**. Baseline anterior: 208 erros/94 avisos; incremento de oito erros por AC-737–744 sem registro formal de prova no motor. Todos os novos critérios têm testes anotados; não surgiram critérios novos sem testes ou novos arquivos órfãos. Não executar verify global por exitcode para atribuir PASS fictício a critérios anteriores ainda parciais; pendência formal separada do comportamento validado desta entrega.
 
-Sem alterações em backend, persistência, migrations, autenticação ou outras features; nenhuma dependência nova. Sem commit/PR/merge. FIN-005.5 não implementada.
+Sem alterações em backend, persistência, migrations, autenticação ou outras features; nenhuma dependência nova. Sem commit/PR/merge. A FIN-005.5 ainda não fazia parte daquela entrega.
 
 ### T-709 — Revisão pontual de investigação incompleta — 2026-11-27
 
@@ -293,3 +293,9 @@ Validação FIN-004.4. Backend 571, frontend 175 e PostgreSQL 204 testes aprovad
 Validação integrada dos contratos de listagem, pendências, vencidas e resumo após mutações HTTP. A FIN-003 permanece fora do escopo funcional. A situação formal da T-703 fica separada dos resultados funcionais. Consulte o [plano FIN-004.5](../../../docs/exec-plans/fin-004-5-validacao-integrada.md) para a matriz de evidências.
 
 Validação FIN-004.5. Os dois cenários integrados passaram em H2 e PostgreSQL. Backend 573, frontend 175 e PostgreSQL 206 testes aprovados. Lint, build, harness completo e diff passaram. Gate documental atendido. FIN-004 funcionalmente encerrada e disponível para integração na FIN-005.5. O audit retornou 1 com 216 erros e 94 avisos, iguais ao baseline. AC-708, AC-709, AC-710, AC-712 e AC-713 seguem sem prova formal registrada. T-703 permanece pendente no motor SDD.
+
+### T-704 — Incremento FIN-005.5
+
+Filtros avançados da listagem aplicados ao GET existente da FIN-004, com rascunho separado, seleção paginada de centros e busca explícita por UUID histórico. O incremento cobre a integração pela interface de AC-710. T-704 segue pendente para as próximas interfaces e provas formais. Consulte o [plano FIN-005.5](../../../docs/exec-plans/fin-005-5-filtros-frontend.md) para decisões e evidências. A próxima entrega é FIN-005.6.
+
+Validação da FIN-005.5. Frontend 181 testes (+6), lint e build aprovados. Backend 573 e PostgreSQL 206 testes aprovados. O harness completo e o diff retornaram 0. Chrome headless verificou layout e teclado em 390 px e 1440 px. Gate documental atendido. Auditoria SDD com código 1, 216 erros e 94 avisos, iguais ao baseline. AC-710 segue sem prova formal registrada.

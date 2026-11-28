@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { financeiroService } from '../api/financeiroService';
 import type { OpcaoCentroFinanceiro, PaginaCentrosFinanceiros, TipoCentroFinanceiro } from '../types';
 
@@ -7,8 +7,10 @@ interface Props {
     selecionado: OpcaoCentroFinanceiro | null;
     onSelecionar: (opcao: OpcaoCentroFinanceiro | null) => void;
     invalido: boolean;
+    opcional?: boolean;
 }
-export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invalido }: Props) => {
+export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invalido, opcional = false }: Props) => {
+    const id = useId();
     const [consulta, setConsulta] = useState({ pagina: 0, tentativa: 0 });
     const [resultado, setResultado] = useState<{ consulta: typeof consulta; dados?: PaginaCentrosFinanceiros; erro?: string } | null>(null);
     const carregando = resultado?.consulta !== consulta;
@@ -24,11 +26,11 @@ export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invali
         return () => controller.abort();
     }, [tipo, consulta]);
     return <div className="space-y-2 sm:col-span-2">
-        <label htmlFor="cadastro-referencia" className="block text-sm text-stone-300">Registro do centro de custo
-            <select id="cadastro-referencia" required aria-invalid={invalido} disabled={carregando || !!erro}
+        <label htmlFor={id} className="block text-sm text-stone-300">Registro do centro de custo
+            <select id={id} required={!opcional} aria-invalid={invalido} disabled={carregando || !!erro}
                 className="mt-2 w-full rounded-lg border border-stone-700 bg-stone-950 p-3 text-stone-100 focus:ring-2 focus:ring-amber-500"
                 value={selecionado?.id ?? ''} onChange={(e) => onSelecionar(dados?.conteudo.find((opcao) => opcao.id === e.target.value) ?? null)}>
-                <option value="">Selecione um registro</option>
+                <option value="">{opcional ? 'Todos os registros' : 'Selecione um registro'}</option>
                 {selecionado && !dados?.conteudo.some((opcao) => opcao.id === selecionado.id) &&
                     <option value={selecionado.id}>{selecionado.rotulo}</option>}
                 {dados?.conteudo.map((opcao) => <option key={opcao.id} value={opcao.id}>{opcao.rotulo}</option>)}

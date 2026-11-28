@@ -55,7 +55,9 @@ beforeEach(() => {
         }
         if (falhaLista) rejeitar(config, 503);
         const params = config.params as ConsultaLancamentos;
-        const dados = [...gravados.values()].filter((l) => (!params.tipo || params.tipo === l.tipo) && (!params.situacao || params.situacao === l.situacao));
+        const dados = [...gravados.values()].filter(l => (!params.tipo || params.tipo === l.tipo)
+            && (!params.situacao || params.situacao === l.situacao)
+            && (!params.ano || l.dataReferencia.startsWith(String(params.ano))));
         return { data: { conteudo: dados.slice(params.pagina * params.tamanho, (params.pagina + 1) * params.tamanho),
             numeroPagina: params.pagina, tamanhoPagina: params.tamanho, totalElementos: dados.length, totalPaginas: Math.ceil(dados.length / params.tamanho) },
             status: 200, statusText: 'OK', headers: {}, config };
@@ -277,13 +279,16 @@ describe('cadastro financeiro pela interface e transporte Axios', () => {
             gravados.set(dados.chaveOperacao, confirmado(dados));
         }
         render(<FinanceiroPage />); const user = userEvent.setup(); await screen.findByText('Receita 0');
-        await user.selectOptions(screen.getByLabelText('Tipo'), 'RECEITA'); await screen.findByText('Receita 0');
+        await user.selectOptions(screen.getByLabelText('Tipo'), 'RECEITA');
+        await user.type(screen.getByLabelText('Ano'), '2025');
+        await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
+        await screen.findByText('Receita 0');
         await user.click(screen.getByRole('button', { name: 'Próxima' })); await screen.findByText('Receita 20');
         await user.click(screen.getByRole('button', { name: 'Novo lançamento' })); await preencher(user);
         await user.click(modal().getByRole('button', { name: 'Salvar lançamento' }));
         await screen.findByText('Os filtros atuais ou a página selecionada podem ocultar o lançamento cadastrado.');
         await screen.findByText('Receita 20');
-        expect(gets.at(-1)?.params).toMatchObject({ pagina: 1, tipo: 'RECEITA' });
+        expect(gets.at(-1)?.params).toEqual({ pagina: 1, tamanho: 20, tipo: 'RECEITA', ano: 2025, baseData: 'REFERENCIA' });
         expect(screen.queryByText('Conta financeira')).toBeNull();
     });
     it('@spec:AC-725 calendário civil rejeita data impossível e usa hoje em America/Bahia', () => {
