@@ -213,4 +213,16 @@ O GET `/api/v1/financeiro/lancamentos` usa o contrato da FIN-004.1 e FIN-004.2. 
 
 Atualizar, paginar e recarregar após cadastro, pagamento, recebimento, correção ou exclusão usam os filtros aplicados. Se a página se tornar inválida, a tela consulta a última disponível. As consultas obsoletas são canceladas. A confirmação da operação permanece válida mesmo se o registro sair dos filtros ou se a recarga falhar.
 
-Contas a pagar e a receber na interface ficam para a FIN-005.6. Recorrências permanecem no backlog.
+A FIN-005.6 acrescenta as abas de contas a pagar e a receber e torna recolhíveis os filtros da FIN-005.5. Recorrências permanecem no backlog.
+
+## FIN-005.6 — Contas a pagar e a receber
+
+A página Financeiro tem as abas **Lançamentos**, **Contas a pagar** e **Contas a receber**. Cada aba começa com consulta global, mantém seus próprios filtros aplicados, rascunho e página e recarrega ao ser selecionada. As abas podem ser percorridas com as setas, Home e End.
+
+O botão **Filtros** abre e recolhe o painel nas três abas. O painel inicia fechado e conserva o que foi digitado. O contador mostra os critérios ativos. A base padrão Referência e o tipo fixo da aba não contam como filtros extras. A indicação de alterações por aplicar é visível também com o painel fechado. Aplicar ou limpar volta à primeira página, recolhe os campos e devolve o foco ao botão. Abrir e recolher o painel não refaz as consultas.
+
+Contas a pagar e a receber usam o GET autenticado `/api/v1/financeiro/pendencias`, com tipo DESPESA ou RECEITA respectivamente, página inicial 0 e tamanho 20. Ano e mês opcionais usam a referência. Categoria, centro e UUID histórico reutilizam as validações de Lançamentos. O filtro Vencimento envia `vencidas=true` para vencidas, `vencidas=false` para não vencidas e omite o parâmetro para todas. A interface preserva a ordem e a paginação da API.
+
+A tabela mostra descrição, categoria, referência, vencimento, classificação, valor e ações. Com o dia civil de America/Bahia, o vencimento pode ser **Vencida**, **Vence hoje**, **A vencer** ou **Sem vencimento**. A indicação é visual. Pagamento, recebimento, correção, exclusão e histórico reutilizam os fluxos existentes. Após confirmação, a aba ativa recarrega com os mesmos critérios e ajusta a página se ela deixar de existir. Trocar de aba cancela consultas obsoletas e preserva tentativas e investigações pendentes.
+
+O dashboard mensal e anual fica para FIN-005.7. Recorrências permanecem no backlog.

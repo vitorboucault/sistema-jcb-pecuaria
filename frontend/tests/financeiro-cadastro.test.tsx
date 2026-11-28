@@ -279,8 +279,9 @@ describe('cadastro financeiro pela interface e transporte Axios', () => {
             gravados.set(dados.chaveOperacao, confirmado(dados));
         }
         render(<FinanceiroPage />); const user = userEvent.setup(); await screen.findByText('Receita 0');
-        await user.selectOptions(screen.getByLabelText('Tipo'), 'RECEITA');
-        await user.type(screen.getByLabelText('Ano'), '2025');
+        await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+        await user.selectOptions(within(screen.getByRole('tabpanel')).getByLabelText('Tipo'), 'RECEITA');
+        await user.type(within(screen.getByRole('tabpanel')).getByLabelText('Ano'), '2025');
         await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
         await screen.findByText('Receita 0');
         await user.click(screen.getByRole('button', { name: 'Próxima' })); await screen.findByText('Receita 20');

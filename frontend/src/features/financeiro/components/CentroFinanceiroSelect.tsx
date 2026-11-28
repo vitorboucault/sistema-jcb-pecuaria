@@ -8,8 +8,9 @@ interface Props {
     onSelecionar: (opcao: OpcaoCentroFinanceiro | null) => void;
     invalido: boolean;
     opcional?: boolean;
+    ativo?: boolean;
 }
-export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invalido, opcional = false }: Props) => {
+export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invalido, opcional = false, ativo = true }: Props) => {
     const id = useId();
     const [consulta, setConsulta] = useState({ pagina: 0, tentativa: 0 });
     const [resultado, setResultado] = useState<{ consulta: typeof consulta; dados?: PaginaCentrosFinanceiros; erro?: string } | null>(null);
@@ -17,6 +18,7 @@ export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invali
     const dados = carregando ? undefined : resultado?.dados;
     const erro = carregando ? undefined : resultado?.erro;
     useEffect(() => {
+        if (!ativo) return;
         const controller = new AbortController();
         void financeiroService.listarCentros(tipo, consulta.pagina, controller.signal).then((dados) => {
             if (!controller.signal.aborted) setResultado({ consulta, dados });
@@ -24,7 +26,7 @@ export const CentroFinanceiroSelect = ({ tipo, selecionado, onSelecionar, invali
             if (!controller.signal.aborted) setResultado({ consulta, erro: 'Não foi possível carregar os centros de custo.' });
         });
         return () => controller.abort();
-    }, [tipo, consulta]);
+    }, [tipo, consulta, ativo]);
     return <div className="space-y-2 sm:col-span-2">
         <label htmlFor={id} className="block text-sm text-stone-300">Registro do centro de custo
             <select id={id} required={!opcional} aria-invalid={invalido} disabled={carregando || !!erro}

@@ -41,7 +41,7 @@ beforeEach(() => {
     api.defaults.adapter = async (config) => {
         requests.push(config);
         let data: unknown; let status = 200;
-        if (config.url === 'v1/financeiro/lancamentos') {
+        if (config.url === 'v1/financeiro/lancamentos' || config.url === 'v1/financeiro/pendencias') {
             if (falhaLista) erro(config, 503);
             const params = config.params as { pagina: number; tamanho: number; tipo?: string; situacao?: string };
             const lista = !registro.excluidoEm && (!params.tipo || params.tipo === registro.tipo) && (!params.situacao || params.situacao === registro.situacao) ? [registro] : [];
@@ -153,7 +153,8 @@ describe('alterações financeiras com transporte Axios controlado', () => {
     it('@spec:AC-740 @spec:AC-741 exclusão lógica 204 mantém acesso ao histórico fora da lista ativa', async () => {
         render(<FinanceiroPage />); const user = userEvent.setup();
         await screen.findByText('Energia da fazenda');
-        await user.selectOptions(screen.getByLabelText('Centro de custo'), 'GERAL');
+        await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+        await user.selectOptions(within(screen.getByRole('tabpanel')).getByLabelText('Centro de custo'), 'GERAL');
         await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
         await user.click(await screen.findByRole('button', { name: 'Excluir' }));
         await modal().findByLabelText('Motivo da exclusão');
@@ -313,6 +314,8 @@ describe('alterações financeiras com transporte Axios controlado', () => {
         const user = await abrir(); mudar('Valor (R$)', '250'); await salvar(user);
         await modal().findByText(/Resultado incerto/); expect(patches).toHaveLength(1); expect(eventos).toHaveLength(2);
         await user.click(modal().getByRole('button', { name: 'Fechar e retomar depois' }));
+        await user.click(screen.getByRole('tab', { name: 'Contas a pagar' }));
+        expect(patches).toHaveLength(1);
         await user.click(screen.getByRole('button', { name: 'Retomar alteração não resolvida' }));
         expect((modal().getByLabelText('Valor (R$)') as HTMLInputElement).value).toBe('250');
         await user.click(modal().getByRole('button', { name: 'Atualizar dados' }));
@@ -389,7 +392,8 @@ describe('alterações financeiras com transporte Axios controlado', () => {
     it('@spec:AC-743 falha da recarga após sucesso conserva a confirmação e só refaz GET', async () => {
         render(<FinanceiroPage />); const user = userEvent.setup();
         await screen.findByText('Energia da fazenda');
-        await user.selectOptions(screen.getByLabelText('Categoria'), 'ENERGIA');
+        await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+        await user.selectOptions(within(screen.getByRole('tabpanel')).getByLabelText('Categoria'), 'ENERGIA');
         await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
         await user.click(await screen.findByRole('button', { name: 'Editar' }));
         await modal().findByLabelText('Motivo da correção');

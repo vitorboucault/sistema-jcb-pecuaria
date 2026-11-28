@@ -130,11 +130,13 @@ it.each([
     const user = userEvent.setup(); render(<FinanceiroPage />);
     const nomeAcao = `Registrar ${acao}`;
     await screen.findByRole('button', { name: nomeAcao });
-    await user.type(screen.getByLabelText('Ano'), '2025');
-    await user.selectOptions(screen.getByLabelText('Categoria'), categoria);
-    await user.selectOptions(screen.getByLabelText('Situação'), 'PENDENTE');
+    await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+    await user.type(within(screen.getByRole('tabpanel')).getByLabelText('Ano'), '2025');
+    await user.selectOptions(within(screen.getByRole('tabpanel')).getByLabelText('Categoria'), categoria);
+    await user.selectOptions(within(screen.getByRole('tabpanel')).getByLabelText('Situação'), 'PENDENTE');
     await user.click(screen.getByRole('button', { name: 'Aplicar filtros' }));
-    await user.clear(screen.getByLabelText('Ano'));
+    await user.click(screen.getByRole('button', { name: /^Filtros/ }));
+    await user.clear(within(screen.getByRole('tabpanel')).getByLabelText('Ano'));
     await user.click(await screen.findByRole('button', { name: nomeAcao }));
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirmar' }));
     await screen.findByText(sucesso);

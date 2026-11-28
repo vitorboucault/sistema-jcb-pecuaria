@@ -44,6 +44,10 @@ export interface ConsultaLancamentos {
 }
 
 export type FiltrosLancamentos = Omit<ConsultaLancamentos, 'pagina' | 'tamanho'>;
+export type FiltrosPendencias = Pick<ConsultaLancamentos, 'ano' | 'mes' | 'categoria' | 'tipoDeCusto' | 'referenciaId'>
+    & { vencidas?: boolean };
+export type ConsultaPendencias = FiltrosPendencias & Pick<ConsultaLancamentos, 'pagina' | 'tamanho'>
+    & { tipo: TipoLancamentoFinanceiro };
 
 export type PaginaLancamentos = Pagina<LancamentoFinanceiro>;
 

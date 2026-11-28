@@ -40,7 +40,7 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-704 — FIN-005 — Frontend do Financeiro Essencial [pendente]
 - Refs: AC-700, AC-703, AC-705, AC-708, AC-709, AC-710, AC-711, AC-712, AC-715
-- Arquivos: frontend/src/routes.tsx, frontend/src/features/financeiro/pages/FinanceiroPage.tsx, frontend/src/features/financeiro/types/index.ts, frontend/src/features/financeiro/components/FiltrosFinanceiros.tsx, frontend/src/features/financeiro/components/CentroFinanceiroSelect.tsx, frontend/tests/financeiro-ui.test.tsx, frontend/tests/financeiro-service.test.ts, frontend/tests/financeiro-cadastro.test.tsx, frontend/tests/financeiro-confirmacao.test.tsx, frontend/tests/financeiro-alteracoes.test.tsx, docs/exec-plans/fin-005-5-filtros-frontend.md
+- Arquivos: frontend/src/routes.tsx, frontend/src/features/financeiro/pages/FinanceiroPage.tsx, frontend/src/features/financeiro/types/index.ts, frontend/src/features/financeiro/components/FiltrosFinanceiros.tsx, frontend/src/features/financeiro/components/CentroFinanceiroSelect.tsx, frontend/tests/financeiro-ui.test.tsx, frontend/tests/financeiro-service.test.ts, frontend/tests/financeiro-cadastro.test.tsx, frontend/tests/financeiro-confirmacao.test.tsx, frontend/tests/financeiro-alteracoes.test.tsx, docs/exec-plans/fin-005-5-filtros-frontend.md, frontend/src/features/financeiro/api/financeiroService.ts, frontend/tests/financeiro-pendencias.test.tsx, docs/exec-plans/fin-005-6-pendencias-frontend.md
 - Notas: O frontend sem recorrências depende da FIN-002 e dos contratos aplicáveis da FIN-004. Após FIN-004.5, concluir as interfaces não recorrentes, incluindo filtros, pendências e resumo. A FIN-003 está adiada. As interfaces específicas de recorrência ficam no backlog, e os critérios e testes de geração mensal aguardam a FIN-003. As consultas e interfaces sem recorrências não exigem geração mensal prévia.
 
 ## T-706 — FIN-005.1 — Estrutura e listagem financeira [em-andamento]
@@ -299,3 +299,9 @@ Validação FIN-004.5. Os dois cenários integrados passaram em H2 e PostgreSQL.
 Filtros avançados da listagem aplicados ao GET existente da FIN-004, com rascunho separado, seleção paginada de centros e busca explícita por UUID histórico. O incremento cobre a integração pela interface de AC-710. T-704 segue pendente para as próximas interfaces e provas formais. Consulte o [plano FIN-005.5](../../../docs/exec-plans/fin-005-5-filtros-frontend.md) para decisões e evidências. A próxima entrega é FIN-005.6.
 
 Validação da FIN-005.5. Frontend 181 testes (+6), lint e build aprovados. Backend 573 e PostgreSQL 206 testes aprovados. O harness completo e o diff retornaram 0. Chrome headless verificou layout e teclado em 390 px e 1440 px. Gate documental atendido. Auditoria SDD com código 1, 216 erros e 94 avisos, iguais ao baseline. AC-710 segue sem prova formal registrada.
+
+### T-704 — Incremento FIN-005.6
+
+Abas de pendências, classificação de vencimento e painel de filtros recolhível também em Lançamentos. O incremento cobre AC-703, AC-709 e AC-710 pela interface. T-704 continua pendente pelas próximas interfaces e provas formais. Consulte o [plano FIN-005.6](../../../docs/exec-plans/fin-005-6-pendencias-frontend.md) para contrato, decisões e evidências. Próxima entrega FIN-005.7.
+
+Validação da FIN-005.6. Frontend 187 testes (+6), lint e build aprovados. Backend 573 e PostgreSQL 206 testes aprovados. O harness completo e o diff retornaram 0. Chrome headless verificou layout, foco e teclado em 390 px e 1440 px. Gate documental atendido. Auditoria SDD com código 1, 216 erros e 94 avisos, iguais ao baseline. AC-703, AC-709 e AC-710 seguem sem prova formal registrada.
