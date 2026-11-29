@@ -125,7 +125,9 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
                 .andReturn().getResponse().getStatus();
     }
 
-    private void aguardarLeiturasBloqueadas() throws Exception {
+    private void aguardarLeiturasBloqueadas() throws Exception { aguardarLeiturasBloqueadas(2); }
+
+    private void aguardarLeiturasBloqueadas(int quantidade) throws Exception {
         long limite = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         while (System.nanoTime() < limite) {
             Long bloqueadas = jdbc.queryForObject("""
@@ -134,7 +136,7 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
                       and lower(ltrim(query)) like 'select%'
                       and query like '%transacao_financeira%'
                     """, Long.class);
-            if (bloqueadas != null && bloqueadas >= 2) {
+            if (bloqueadas != null && bloqueadas >= quantidade) {
                 return;
             }
             Thread.sleep(20);
@@ -217,6 +219,70 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
                 } finally { bloqueio.rollback(); }
             }
         } finally {
+            jdbc.update("delete from transacao_financeira where id=?", id);
+            jdbc.update("delete from animal where id=?", antes.get("centro_custo_id"));
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-711 Correção, pagamento e exclusão disputam a mesma versão")
+    void mutacoesConcorrentes() throws Exception {
+        var id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        try (var executor = Executors.newFixedThreadPool(3)) {
+            try (var bloqueio = jdbc.getDataSource().getConnection()) {
+                bloqueio.setAutoCommit(false);
+                try {
+                    try (var stmt = bloqueio.prepareStatement("select id from transacao_financeira where id=? for update")) {
+                        stmt.setObject(1, id);
+                        try (var rs = stmt.executeQuery()) { assertThat(rs.next()).isTrue(); }
+                    }
+                    var a = executor.submit(() -> corrigirConcorrente(id, "Primeira"));
+                    var b = executor.submit(() -> confirmarConcorrente(id, "pagar", "2025-01-11"));
+                    var c = executor.submit(() -> mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/v1/financeiro/lancamentos/{id}", id)
+                            .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"versao\":0,\"motivo\":\"Exclusão\"}")).andReturn().getResponse().getStatus());
+                    aguardarLeiturasBloqueadas(3);
+                    bloqueio.commit();
+                    int statusA = a.get(10, TimeUnit.SECONDS);
+                    int statusB = b.get(10, TimeUnit.SECONDS);
+                    int statusC = c.get(10, TimeUnit.SECONDS);
+                    var respostas = List.of(statusA, statusB, statusC);
+                    assertThat(respostas).allMatch(status -> List.of(200, 204, 404, 409).contains(status));
+                    assertThat(respostas.stream().filter(status -> status < 300).count()).isEqualTo(1);
+                    var depois = snapshot(id);
+                    assertThat(depois.get("situacao")).isEqualTo(statusB == 200 ? "EFETIVADO" : "PENDENTE");
+                    assertThat(depois.get("excluido_em") != null).isEqualTo(statusC == 204);
+                    assertThat(snapshot(id).get("descricao")).isEqualTo(statusA == 200 ? "Primeira" : antes.get("descricao"));
+                    assertThat(versao(id)).isEqualTo(1);
+                    assertThat(jdbc.queryForObject("select jsonb_array_length(historico_alteracoes) from transacao_financeira where id=?", Integer.class, id)).isEqualTo(1);
+                } finally { bloqueio.rollback(); }
+            }
+        } finally {
+            jdbc.update("delete from transacao_financeira where id=?", id);
+            jdbc.update("delete from animal where id=?", antes.get("centro_custo_id"));
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-711 Falha na gravação da auditoria reverte a correção inteira")
+    void falhaDeAuditoriaReverteCorrecao() throws Exception {
+        var id = inserirPendente("DESPESA");
+        var antes = snapshot(id);
+        try {
+            jdbc.execute("alter table transacao_financeira add constraint teste_falha_auditoria "
+                    + "check (id <> '" + id + "' or jsonb_array_length(historico_alteracoes) = 0)");
+            try {
+                int status = corrigirConcorrente(id, "Não deve persistir");
+                assertThat(status).isBetween(400, 599);
+            } catch (jakarta.servlet.ServletException erro) {
+                assertThat(erro).hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+            }
+            assertThat(snapshot(id)).isEqualTo(antes);
+        } finally {
+            jdbc.execute("alter table transacao_financeira drop constraint if exists teste_falha_auditoria");
             jdbc.update("delete from transacao_financeira where id=?", id);
             jdbc.update("delete from animal where id=?", antes.get("centro_custo_id"));
         }

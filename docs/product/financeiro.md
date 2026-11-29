@@ -236,3 +236,7 @@ O GET autenticado `/api/v1/financeiro/resumo` fornece receitas recebidas, despes
 No Painel Executivo, a seção **Financeiro do mês** identifica o mês atual e mostra faturamento recebido, despesas pagas e resultado de caixa, com atualização manual e acesso à Visão geral. A consulta ao resumo é independente da consulta aos indicadores pecuários. Os cálculos da safra seguem os contratos originais.
 
 Alternar entre os submenus financeiros preserva a aba, filtros, página e investigação operacional, cancela leituras obsoletas e consulta dados atualizados ao retornar. A visão geral não executa mutações. Conciliação, saldo bancário e recorrências permanecem fora da entrega. A FIN-005 está funcionalmente concluída para o escopo sem recorrências. O fechamento formal da T-704 continua pendente no SDD e AC-708/AC-709 não recebem aprovação integral por esta entrega. A próxima etapa é a homologação FIN-006.
+
+## FIN-006.1 — Homologação do backend
+
+A [matriz de homologação](../exec-plans/fin-006-1-homologacao-backend.md) relaciona os contratos financeiros às verificações de domínio, HTTP e PostgreSQL, incluindo concorrência entre operações e rollback da auditoria. A FIN-006.2 cobre o frontend e a T-705 continua pendente.

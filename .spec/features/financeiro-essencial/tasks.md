@@ -311,3 +311,7 @@ Validação da FIN-005.6. Frontend 187 testes (+6), lint e build aprovados. Back
 Visão geral mensal e anual e seção financeira mensal no Painel Executivo. Testes exercitam AC-708 e AC-709, além da preservação da investigação ao alternar submenus. Consulte o [plano FIN-005.7](../../../docs/exec-plans/fin-005-7-dashboard-financeiro.md) para contrato, decisões e evidências. Recorrências permanecem no backlog.
 
 Validação da FIN-005.7: harness completo aprovado após repetição sequencial, backend 573, frontend 194 (167 Vitest e 27 Node), PostgreSQL 206; lint, build e `git diff --check` aprovados. Chrome passou em 390×844 e 1440×1000. A auditoria SDD retornou código 1, 215 erros e 94 avisos (baseline 216/94); AC-708 e AC-709 continuam sem aprovação formal integral e T-704 segue pendente. FIN-005 funcionalmente encerrada no escopo sem recorrências; FIN-003 permanece no backlog. Consulte o [plano FIN-005.7](../../../docs/exec-plans/fin-005-7-dashboard-financeiro.md).
+
+## FIN-006.1 — Homologação do backend
+
+A [matriz de homologação](../../../docs/exec-plans/fin-006-1-homologacao-backend.md) relaciona os contratos financeiros às verificações de domínio, HTTP e PostgreSQL, incluindo concorrência entre operações e rollback da auditoria. A FIN-006.2 cobre o frontend e a T-705 continua pendente.
