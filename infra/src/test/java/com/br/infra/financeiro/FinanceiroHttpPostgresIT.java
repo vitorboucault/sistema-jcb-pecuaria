@@ -274,13 +274,34 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
         try {
             jdbc.execute("alter table transacao_financeira add constraint teste_falha_auditoria "
                     + "check (id <> '" + id + "' or jsonb_array_length(historico_alteracoes) = 0)");
+            String descricao = "Correção da descrição";
+            var pedido = patch("/api/v1/financeiro/lancamentos/{id}", id)
+                    .header("Authorization", "Bearer " + token).contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"versao\":0,\"motivo\":\"Ajuste\",\"descricao\":\"" + descricao + "\"}");
+            Exception falha;
             try {
-                int status = corrigirConcorrente(id, "Não deve persistir");
-                assertThat(status).isBetween(400, 599);
+                falha = mvc.perform(pedido).andReturn().getResolvedException();
             } catch (jakarta.servlet.ServletException erro) {
-                assertThat(erro).hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+                falha = erro;
             }
+            assertThat(falha).isNotNull();
+            Throwable causa = falha;
+            while (causa != null && !(causa instanceof org.postgresql.util.PSQLException)) {
+                causa = causa.getCause();
+            }
+            assertThat(causa).isInstanceOfSatisfying(org.postgresql.util.PSQLException.class, erro -> {
+                assertThat(erro.getSQLState()).isEqualTo("23514");
+                assertThat(erro.getServerErrorMessage()).isNotNull();
+                assertThat(erro.getServerErrorMessage().getConstraint()).isEqualTo("teste_falha_auditoria");
+            });
             assertThat(snapshot(id)).isEqualTo(antes);
+
+            jdbc.execute("alter table transacao_financeira drop constraint teste_falha_auditoria");
+            mvc.perform(pedido).andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isOk());
+            assertThat(snapshot(id).get("descricao")).isEqualTo(descricao);
+            assertThat(versao(id)).isEqualTo(((Number) antes.get("versao")).longValue() + 1);
+            assertThat(jdbc.queryForObject("select jsonb_array_length(historico_alteracoes) from transacao_financeira where id=?",
+                    Integer.class, id)).isEqualTo(1);
         } finally {
             jdbc.execute("alter table transacao_financeira drop constraint if exists teste_falha_auditoria");
             jdbc.update("delete from transacao_financeira where id=?", id);

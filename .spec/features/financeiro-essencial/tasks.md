@@ -315,3 +315,5 @@ Validação da FIN-005.7: harness completo aprovado após repetição sequencial
 ## FIN-006.1 — Homologação do backend
 
 A [matriz de homologação](../../../docs/exec-plans/fin-006-1-homologacao-backend.md) relaciona os contratos financeiros às verificações de domínio, HTTP e PostgreSQL, incluindo concorrência entre operações e rollback da auditoria. A FIN-006.2 cobre o frontend e a T-705 continua pendente.
+
+Na revisão do AC-711, o teste isolado comprovou rollback pela constraint teste_falha_auditoria (SQLSTATE 23514) e sucesso do mesmo PATCH após removê-la, com incremento de uma versão e exatamente um evento. Os harnesses passaram com 573 testes backend, 194 frontend e 208 PostgreSQL. O diff passou e a auditoria manteve 215 erros e 94 avisos. O encerramento funcional da revisão aguarda aprovação.
