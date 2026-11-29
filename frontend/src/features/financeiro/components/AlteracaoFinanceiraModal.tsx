@@ -24,13 +24,22 @@ export const AlteracaoFinanceiraModal = ({ id, modo, aberto, onClose, onEncerrar
     const trava = useRef(false);
     const intencao = useRef<{ dados: DadosCorrigiveis; patch: CorrecaoFinanceiraInput } | null>(null);
     const exclusao = useRef<{ versao: number; motivo: string } | null>(null);
+    const carregamentoInicial = useRef<{ id: string; tentativa: number } | null>(null);
     useEffect(() => {
+        // A rota de visão geral suspende os efeitos, mas preserva a investigação montada.
+        if (carregamentoInicial.current?.id === id && carregamentoInicial.current.tentativa === consultaInicial) return;
         let ativo = true;
         void financeiroService.consultar(id).then((l) => {
             if (!ativo) return;
             if (l.id !== id || l.excluidoEm) throw new Error('Registro indisponível.');
+            carregamentoInicial.current = { id, tentativa: consultaInicial };
             setBase(l); setInicial(dadosCorrigiveis(l)); setFase('pronto'); setMensagem(null);
-        }).catch(() => { if (ativo) { setFase('falha'); setMensagem('Não foi possível carregar o lançamento ativo. Tente novamente.'); } });
+        }).catch(() => {
+            if (!ativo) return;
+            carregamentoInicial.current = { id, tentativa: consultaInicial };
+            setFase('falha');
+            setMensagem('Não foi possível carregar o lançamento ativo. Tente novamente.');
+        });
         return () => { ativo = false; };
     }, [id, consultaInicial]);
 

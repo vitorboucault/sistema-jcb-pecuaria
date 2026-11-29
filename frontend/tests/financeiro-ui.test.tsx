@@ -340,7 +340,7 @@ describe('Financeiro renderizado', () => {
         localStorage.setItem('@jcb:user', JSON.stringify({ token, login: 'dono', nome: 'DONO' }));
         render(<MemoryRouter initialEntries={['/financeiro']}><AuthProvider><AppRoutes /></AuthProvider></MemoryRouter>);
         await screen.findByRole('heading', { name: 'Financeiro' });
-        expect(within(screen.getByRole('navigation', { name: 'Menu principal' })).getByRole('link', { name: 'Financeiro' }).getAttribute('href')).toBe('/financeiro');
+        expect(within(screen.getByRole('navigation', { name: 'Menu principal' })).getByRole('link', { name: 'Lançamentos' }).getAttribute('aria-current')).toBe('page');
         await screen.findByText('Lançamento 1'); expect(consultas).toHaveLength(1);
     });
     it('@spec:AC-737 @spec:AC-744 @spec:AC-721 acesso anônimo redireciona para login sem consultar API', async () => {
@@ -353,7 +353,8 @@ describe('Financeiro renderizado', () => {
         const token = `e30.${btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 }))}.assinatura`;
         localStorage.setItem('@jcb:user', JSON.stringify({ token, login: 'dono', nome: 'DONO' }));
         render(<MemoryRouter initialEntries={['/pesagens']}><AuthProvider><AppRoutes /></AuthProvider></MemoryRouter>);
-        await user.click(screen.getByRole('link', { name: 'Financeiro' }));
+        await user.click(screen.getByRole('button', { name: 'Financeiro' }));
+        await user.click(screen.getByRole('link', { name: 'Lançamentos' }));
         await screen.findByRole('heading', { name: 'Financeiro' });
         await screen.findByText('Lançamento 1');
         expect(consultas).toHaveLength(1);

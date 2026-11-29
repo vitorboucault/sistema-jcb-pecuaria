@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { IndicadoresResumoFinanceiro } from '../../financeiro/components/IndicadoresResumoFinanceiro';
+import { mesAtualFinanceiro, useResumoFinanceiro } from '../../financeiro/hooks/useResumoFinanceiro';
 import { api } from '../../../shared/api/client.ts';
 import { KpiCard } from '../../auth/components/kpiCard.tsx';
 import type { DashboardExecutivo } from '../../../shared/types/dashboard.ts';
@@ -25,6 +28,10 @@ export const DashboardExecutivoPage = () => {
     const [data, setData] = useState<DashboardData | null>(null);
     const [loading, setLoading] = useState(true);
     const [, setErroBanco] = useState<string | null>(null);
+    const [periodoFinanceiro, setPeriodoFinanceiro] = useState(mesAtualFinanceiro);
+    const resumo = useResumoFinanceiro(periodoFinanceiro.ano, periodoFinanceiro.mes);
+    const mesFinanceiro = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+        .format(new Date(Date.UTC(periodoFinanceiro.ano, periodoFinanceiro.mes - 1, 1)));
 
     useEffect(() => {
         api.get<DashboardData>('/v1/dashboard/executivo', {
@@ -42,14 +49,6 @@ export const DashboardExecutivoPage = () => {
                 setLoading(false);
             });
     }, []);
-
-    if (loading) {
-        return (
-            <div className="flex h-96 items-center justify-center text-emerald-400 font-mono text-sm tracking-wider">
-                CARREGANDO INDICADORES DA FAZENDA...
-            </div>
-        );
-    }
 
     return (
         <div className="space-y-8 pb-12">
@@ -71,6 +70,28 @@ export const DashboardExecutivoPage = () => {
                 </div>
             </div>
 
+            <section aria-label="Financeiro do mês" aria-busy={resumo.carregando} className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <h2 className="text-lg font-bold text-white">Financeiro do mês</h2>
+                        <p className="text-sm text-stone-400">{mesFinanceiro}</p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-3 text-sm">
+                        <button type="button" className="rounded-lg border border-stone-700 px-3 py-2 hover:bg-stone-800"
+                            onClick={() => { setPeriodoFinanceiro(mesAtualFinanceiro()); resumo.atualizar(); }}>
+                            Atualizar financeiro
+                        </button>
+                        <Link to="/financeiro/visao-geral" className="rounded-lg px-3 py-2 text-amber-300 hover:bg-stone-800">
+                            Visão geral financeira
+                        </Link>
+                    </div>
+                </div>
+                <IndicadoresResumoFinanceiro {...resumo} executivo />
+            </section>
+
+            {loading ? <div role="status" className="flex h-96 items-center justify-center text-emerald-400 font-mono text-sm tracking-wider">
+                CARREGANDO INDICADORES DA FAZENDA...
+            </div> : <>
             <div className="border border-emerald-500/30 bg-stone-950 p-7 shadow-xl">
                 <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
                     <div className="flex items-center gap-4">
@@ -171,6 +192,7 @@ export const DashboardExecutivoPage = () => {
                 />
 
             </div>
+            </>}
         </div>
     );
 };

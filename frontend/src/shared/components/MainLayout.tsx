@@ -1,9 +1,16 @@
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Outlet, NavLink, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../features/auth/hooks/useAuth';
 
 export const MainLayout = () => {
     const { user, logout } = useAuth();
     const navigate = useNavigate();
+    const { pathname } = useLocation();
+    const areaFinanceira = useMatch('/financeiro/*');
+    const submenuId = useId();
+    const [expansao, setExpansao] = useState<{ caminho: string; aberto: boolean } | null>(null);
+    const menuFinanceiroAberto = expansao?.caminho === pathname ? expansao.aberto : Boolean(areaFinanceira);
 
     const handleLogout = () => {
         logout();
@@ -20,6 +27,11 @@ export const MainLayout = () => {
         { label: 'Reprodução & Monta', path: '/reproducao' },
     ];
 
+    const classeLink = (ativo: boolean) =>
+        `block whitespace-nowrap rounded-lg px-4 py-2.5 text-sm font-medium transition-colors ${
+            ativo ? 'bg-amber-600 text-stone-950 font-bold' : 'text-stone-300 hover:bg-stone-800 hover:text-white'
+        }`;
+
     return (
         <div className="min-h-screen flex flex-col md:flex-row bg-stone-950 text-stone-100">
             {/* Sidebar Lateral */}
@@ -29,19 +41,26 @@ export const MainLayout = () => {
                     <span className="text-xs text-stone-400">Cria • Recria • Engorda</span>
                 </div>
 
-                <nav aria-label="Menu principal" className="flex md:block md:flex-1 gap-1.5 overflow-x-auto p-4 md:space-y-1.5">
-                    {navItems.map((item) => (
-                        <NavLink
-                            key={item.path}
-                            to={item.path}
-                            className={({ isActive }) =>
-                                `block whitespace-nowrap px-4 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                                    isActive
-                                        ? 'bg-amber-600 text-stone-950 font-bold'
-                                        : 'text-stone-300 hover:bg-stone-800 hover:text-white'
-                                }`
-                            }
-                        >
+                <nav aria-label="Menu principal" className="flex flex-wrap md:block md:flex-1 items-start gap-1.5 p-4 md:space-y-1.5">
+                    {navItems.map((item) => item.path === '/financeiro' ? (
+                        <div key={item.path}>
+                            <button type="button" aria-expanded={menuFinanceiroAberto} aria-controls={submenuId}
+                                className={`${classeLink(Boolean(areaFinanceira))} inline-flex w-full items-center justify-between gap-2 text-left`}
+                                onClick={() => setExpansao({ caminho: pathname, aberto: !menuFinanceiroAberto })}>
+                                Financeiro <ChevronDown size={16} aria-hidden="true"
+                                    className={menuFinanceiroAberto ? 'rotate-180' : undefined} />
+                            </button>
+                            <div id={submenuId} hidden={!menuFinanceiroAberto} className="ml-2 mt-1 space-y-1 border-l border-stone-700 pl-2">
+                                <NavLink to="/financeiro/visao-geral" end className={({ isActive }) => classeLink(isActive)}>
+                                    Visão geral
+                                </NavLink>
+                                <NavLink to="/financeiro" end className={({ isActive }) => classeLink(isActive)}>
+                                    Lançamentos
+                                </NavLink>
+                            </div>
+                        </div>
+                    ) : (
+                        <NavLink key={item.path} to={item.path} className={({ isActive }) => classeLink(isActive)}>
                             {item.label}
                         </NavLink>
                     ))}

@@ -5,7 +5,7 @@
 
 ## Objetivo e escopo
 
-Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento; FIN-002.5 entrega correção/exclusão, auditoria e idempotência. FIN-005.1 implementa listagem; FIN-005.2 cadastra; FIN-005.3 confirma movimentos e recupera tentativas; FIN-005.4 corrige/exclui e apresenta histórico. Recorrência, resumo e consultas avançadas permanecem planejados. O status SDD permanece rascunho porque os critérios funcionais integrais ainda não têm implementação e prova completa.
+Permitir ao produtor cadastrar contas fixas uma vez, registrar despesas avulsas e receitas, confirmar operações integrais e consultar resultados mensais e anuais. FIN-001 definiu os contratos; FIN-002.1 e FIN-002.2 implementam domínio e persistência; FIN-002.3 implementa cadastro/consulta por UUID e validação de centros. FIN-002.4 acrescenta confirmação integral de pagamento/recebimento; FIN-002.5 entrega correção/exclusão, auditoria e idempotência. FIN-004.1–004.5 implementa consultas, filtros, pendências, resumo e validação integrada. FIN-005.1–005.7 entrega as interfaces operacionais e dashboards não recorrentes, incluindo recuperação das tentativas. A FIN-003 (recorrências) permanece no backlog. A FIN-005 foi concluída funcionalmente no escopo sem recorrências; o status SDD permanece rascunho e a T-704 formalmente pendente porque os critérios integrais ainda não têm implementação e prova completa.
 
 O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situações operacionais, vencimentos opcionais, histórico e correções. Não cria exercícios separados nem um saldo bancário.
 
@@ -638,4 +638,14 @@ Contas a pagar e a receber usam o GET autenticado `/api/v1/financeiro/pendencias
 
 A tabela mostra descrição, categoria, referência, vencimento, classificação, valor e ações. Com o dia civil de America/Bahia, o vencimento pode ser **Vencida**, **Vence hoje**, **A vencer** ou **Sem vencimento**. A indicação é visual. Pagamento, recebimento, correção, exclusão e histórico reutilizam os fluxos existentes. Após confirmação, a aba ativa recarrega com os mesmos critérios e ajusta a página se ela deixar de existir. Trocar de aba cancela consultas obsoletas e preserva tentativas e investigações pendentes.
 
-O dashboard mensal e anual fica para FIN-005.7. Recorrências permanecem no backlog.
+A FIN-005.7 disponibiliza o dashboard mensal e anual e os cards financeiros no Painel Executivo. Recorrências permanecem no backlog.
+
+## FIN-005.7 — Visão geral financeira e painel executivo
+
+O menu Financeiro expande os links **Visão geral** e **Lançamentos**, com indicação da rota ativa. A rota protegida `/financeiro` mantém as três abas operacionais. Em `/financeiro/visao-geral`, o período inicial é o mês e ano atuais em America/Bahia. Alterar ano ou mês atualiza a consulta. A opção Ano inteiro envia apenas ano. O botão Atualizar resumo refaz a consulta do período selecionado.
+
+O GET autenticado `/api/v1/financeiro/resumo` fornece receitas recebidas, despesas pagas, resultado de caixa, contas a receber e a pagar, receitas vencidas e despesas vencidas. Os cards mostram os totais da API em BRL e distinguem resultado positivo, negativo e zerado. Vencidos já integram os valores pendentes. Carregamento e falha têm estados próprios, com nova tentativa em caso de falha.
+
+No Painel Executivo, a seção **Financeiro do mês** identifica o mês atual e mostra faturamento recebido, despesas pagas e resultado de caixa, com atualização manual e acesso à Visão geral. A consulta ao resumo é independente da consulta aos indicadores pecuários. Os cálculos da safra seguem os contratos originais.
+
+Alternar entre os submenus financeiros preserva a aba, filtros, página e investigação operacional, cancela leituras obsoletas e consulta dados atualizados ao retornar. A visão geral não executa mutações. Conciliação, saldo bancário e recorrências permanecem fora da entrega. FIN-005 foi encerrada funcionalmente no escopo sem recorrências após aprovação dos testes, harnesses e verificação visual documentados no [plano FIN-005.7](../../../docs/exec-plans/fin-005-7-dashboard-financeiro.md). O fechamento formal da T-704 permanece pendente no SDD; esta evidência não aprova AC-708 ou AC-709 integralmente. A próxima etapa é a homologação FIN-006.

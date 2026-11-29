@@ -1,5 +1,5 @@
 import { api } from '../../../shared/api/client';
-import type { ConsultaLancamentos, ConsultaPendencias, PaginaLancamentos, CorrecaoFinanceiraInput, EventoFinanceiro } from '../types';
+import type { ConsultaLancamentos, ConsultaPendencias, ConsultaResumoFinanceiro, ResumoFinanceiro, PaginaLancamentos, CorrecaoFinanceiraInput, EventoFinanceiro } from '../types';
 import type { LancamentoFinanceiro, RegistrarLancamentoFinanceiroInput, TipoCentroFinanceiro, PaginaCentrosFinanceiros } from '../types';
 import type { Pagina } from '../../rebanho/types';
 
@@ -54,6 +54,12 @@ export const financeiroService = {
     },
     async listarPendencias(consulta: ConsultaPendencias, signal?: AbortSignal): Promise<PaginaLancamentos> {
         const { data } = await api.get<PaginaLancamentos>('v1/financeiro/pendencias', { params: consulta, signal });
+        return data;
+    },
+    async consultarResumo({ ano, mes }: ConsultaResumoFinanceiro, signal?: AbortSignal): Promise<ResumoFinanceiro> {
+        const { data } = await api.get<ResumoFinanceiro>('v1/financeiro/resumo', {
+            params: mes === undefined ? { ano } : { ano, mes }, signal,
+        });
         return data;
     },
 };

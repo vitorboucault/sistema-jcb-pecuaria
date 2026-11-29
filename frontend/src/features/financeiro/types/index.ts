@@ -67,3 +67,20 @@ export interface EventoFinanceiro {
     antes: ConteudoFinanceiro | null; depois: ConteudoFinanceiro | null; versao: number;
     origemTipo: string | null; origemId: string | null; excluidoEm: string | null;
 }
+
+export interface ConsultaResumoFinanceiro {
+    ano: number;
+    mes?: number;
+}
+
+export interface ResumoFinanceiro {
+    inicio: string;
+    fim: string;
+    receitasRecebidas: number;
+    despesasPagas: number;
+    resultado: number;
+    receitasPendentes: number;
+    despesasPendentes: number;
+    receitasVencidas: number;
+    despesasVencidas: number;
+}
