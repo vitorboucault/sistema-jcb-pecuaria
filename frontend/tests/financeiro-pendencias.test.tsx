@@ -83,7 +83,8 @@ it('@spec:AC-709 @spec:AC-710 recolhe filtros e conserva rascunho, consulta e p�
     await user.selectOptions(select('Categoria'), 'ENERGIA');
     await user.selectOptions(select('Centro de custo'), 'LOTE');
     await user.click(painel().getByRole('checkbox', { name: 'Informar UUID histórico' }));
-    await user.type(painel().getByRole('textbox', { name: 'UUID da referência histórica' }), referenciaId);
+    await user.click(painel().getByRole('textbox', { name: 'UUID da referência histórica' }));
+    await user.paste(referenciaId);
     await abrirFiltros(user);
     expect(botaoFiltros().getAttribute('aria-expanded')).toBe('false');
     expect(painel().getByText('Alterações por aplicar.')).toBeDefined();

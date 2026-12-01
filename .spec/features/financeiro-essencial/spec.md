@@ -653,3 +653,7 @@ Alternar entre os submenus financeiros preserva a aba, filtros, página e invest
 ## FIN-006.1 — Homologação do backend
 
 A [matriz de homologação](../../../docs/exec-plans/fin-006-1-homologacao-backend.md) relaciona os contratos financeiros às verificações de domínio, HTTP e PostgreSQL, incluindo concorrência entre operações e rollback da auditoria. A FIN-006.2 cobre o frontend e a T-705 continua pendente.
+
+## FIN-006.2 — Homologação do frontend
+
+A [matriz de homologação](../../../docs/exec-plans/fin-006-2-homologacao-frontend.md) relaciona as interfaces aos critérios e registra a recuperação de uma exclusão incerta ao alternar entre Lançamentos e Visão geral. A homologação integrada com backend e PostgreSQL reais segue para a FIN-006.3 da T-705.

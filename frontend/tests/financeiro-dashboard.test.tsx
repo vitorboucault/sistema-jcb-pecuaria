@@ -218,3 +218,39 @@ it('@spec:AC-708 @spec:AC-743 mantém filtros, página e investigação entre su
     expect(consultas()).toHaveLength(2);
     expect(patches).toBe(2);
 });
+
+it('@spec:AC-740 @spec:AC-743 retoma a exclusão original ao voltar da visão geral', async () => {
+    const user = userEvent.setup();
+    const exclusoes: string[] = [];
+    api.defaults.adapter = async config => {
+        if (config.url === resumoUrl) return ok(config, novembro);
+        if (config.url === listaUrl) return ok(config, {
+            conteudo: exclusoes.length < 2 ? [conta] : [], numeroPagina: 0, tamanhoPagina: 20,
+            totalElementos: exclusoes.length < 2 ? 1 : 0, totalPaginas: exclusoes.length < 2 ? 1 : 0,
+        });
+        if (config.method === 'delete') {
+            exclusoes.push(config.data);
+            if (exclusoes.length === 1) throw new AxiosError('Resposta perdida');
+            return { ...ok(config, null), status: 204 };
+        }
+        return ok(config, conta);
+    };
+    abrirRota('/financeiro');
+    await user.click(await screen.findByRole('button', { name: 'Excluir' }));
+    const dialogo = () => within(screen.getByRole('dialog'));
+    fireEvent.change(await dialogo().findByLabelText('Motivo da exclusão'), { target: { value: 'Duplicidade' } });
+    await user.click(dialogo().getByLabelText('Confirmo a exclusão deste lançamento.'));
+    await user.click(dialogo().getByRole('button', { name: 'Confirmar exclusão' }));
+    await dialogo().findByText(/Resultado incerto/);
+    await user.click(dialogo().getByRole('button', { name: 'Fechar e retomar depois' }));
+    await user.click(menu().getByRole('link', { name: 'Visão geral' }));
+    await resumo().findByText('Receitas recebidas');
+    await user.click(menu().getByRole('link', { name: 'Lançamentos' }));
+    await user.click(await screen.findByRole('button', { name: 'Retomar alteração não resolvida' }));
+    expect(exclusoes).toHaveLength(1);
+    expect((dialogo().getByLabelText('Motivo da exclusão') as HTMLTextAreaElement).value).toBe('Duplicidade');
+    await user.click(dialogo().getByRole('button', { name: 'Reenviar exclusão original' }));
+    await screen.findByText(/Exclusão lógica confirmada/);
+    expect(exclusoes).toHaveLength(2);
+    expect(exclusoes[1]).toBe(exclusoes[0]);
+});
