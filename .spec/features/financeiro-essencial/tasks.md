@@ -50,7 +50,7 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-705 — FIN-006 — Testes integrados, documentação e fechamento da sprint [pendente]
 - Refs: AC-700, AC-701, AC-702, AC-703, AC-704, AC-705, AC-706, AC-707, AC-708, AC-709, AC-710, AC-711, AC-712, AC-713, AC-714, AC-715
-- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md
+- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md, scripts/fin-006-3.mjs, docs/exec-plans/fin-006-3-homologacao-integrada.md, docs/exec-plans/evidencias/fin-006-3.zip
 - Notas: Homologa o escopo sem recorrências após a FIN-004.5 e as interfaces não recorrentes da FIN-005, sobre a FIN-002. O fechamento integral da feature ainda depende das entregas e provas de recorrências. Exercitar HTTP autenticado e persistência real, inicialização de banco vazio, atomicidade e concorrência, compras e ausência de efeitos na aquisição histórica/venda atual. Executar check-backend, check-frontend, check-all, diff --check, verify e audit --ci. Documentar evidência por critério; só fechar implementação com provas. Não implementar a sprint Vendas.
 
 ## Sequência e riscos
@@ -323,3 +323,7 @@ Na revisão do AC-711, o teste isolado comprovou rollback pela constraint teste_
 A [matriz de homologação](../../../docs/exec-plans/fin-006-2-homologacao-frontend.md) relaciona as interfaces aos critérios e registra a recuperação de uma exclusão incerta ao alternar entre Lançamentos e Visão geral. A homologação integrada com backend e PostgreSQL reais segue para a FIN-006.3 da T-705.
 
 FIN-006.2 homologada funcionalmente com 195 testes frontend, 573 backend e 208 PostgreSQL. O harness completo passou e o navegador verificou os fluxos em desktop e mobile. A auditoria mantém 215 erros e 94 avisos. A T-705 permanece aberta.
+
+## FIN-006.3 — Homologação integrada
+
+O [roteiro e as evidências](../../../docs/exec-plans/fin-006-3-homologacao-integrada.md) relacionam as operações na interface ao histórico, às respostas autenticadas da API e aos dados em PostgreSQL 17 após reinicialização. A T-705 segue aberta para as regressões pecuárias da FIN-006.4.

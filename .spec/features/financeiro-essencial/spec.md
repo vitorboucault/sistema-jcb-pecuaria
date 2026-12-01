@@ -657,3 +657,7 @@ A [matriz de homologação](../../../docs/exec-plans/fin-006-1-homologacao-backe
 ## FIN-006.2 — Homologação do frontend
 
 A [matriz de homologação](../../../docs/exec-plans/fin-006-2-homologacao-frontend.md) relaciona as interfaces aos critérios e registra a recuperação de uma exclusão incerta ao alternar entre Lançamentos e Visão geral. A homologação integrada com backend e PostgreSQL reais segue para a FIN-006.3 da T-705.
+
+## FIN-006.3 — Homologação integrada
+
+O [roteiro e as evidências](../../../docs/exec-plans/fin-006-3-homologacao-integrada.md) relacionam as operações na interface ao histórico, às respostas autenticadas da API e aos dados em PostgreSQL 17 após reinicialização. A T-705 segue aberta para as regressões pecuárias da FIN-006.4.
