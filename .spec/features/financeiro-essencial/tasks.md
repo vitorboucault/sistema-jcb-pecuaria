@@ -50,7 +50,7 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-705 — FIN-006 — Testes integrados, documentação e fechamento da sprint [pendente]
 - Refs: AC-700, AC-701, AC-702, AC-703, AC-704, AC-705, AC-706, AC-707, AC-708, AC-709, AC-710, AC-711, AC-712, AC-713, AC-714, AC-715
-- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md, scripts/fin-006-3.mjs, docs/exec-plans/fin-006-3-homologacao-integrada.md, docs/exec-plans/evidencias/fin-006-3.zip
+- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md, scripts/fin-006-3.mjs, docs/exec-plans/fin-006-3-homologacao-integrada.md, docs/exec-plans/evidencias/fin-006-3.zip, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpPostgresIT.java, docs/exec-plans/fin-006-4-regressao-pecuaria.md
 - Notas: Homologa o escopo sem recorrências após a FIN-004.5 e as interfaces não recorrentes da FIN-005, sobre a FIN-002. O fechamento integral da feature ainda depende das entregas e provas de recorrências. Exercitar HTTP autenticado e persistência real, inicialização de banco vazio, atomicidade e concorrência, compras e ausência de efeitos na aquisição histórica/venda atual. Executar check-backend, check-frontend, check-all, diff --check, verify e audit --ci. Documentar evidência por critério; só fechar implementação com provas. Não implementar a sprint Vendas.
 
 ## Sequência e riscos
@@ -327,3 +327,9 @@ FIN-006.2 homologada funcionalmente com 195 testes frontend, 573 backend e 208 P
 ## FIN-006.3 — Homologação integrada
 
 O [roteiro e as evidências](../../../docs/exec-plans/fin-006-3-homologacao-integrada.md) relacionam as operações na interface ao histórico, às respostas autenticadas da API e aos dados em PostgreSQL 17 após reinicialização. A T-705 segue aberta para as regressões pecuárias da FIN-006.4.
+
+## FIN-006.4 — Regressão dos módulos pecuários
+
+A [matriz AC-713 a AC-715](../../../docs/exec-plans/fin-006-4-regressao-pecuaria.md) reutiliza os testes de compra, venda, exclusão e indicadores. Dois testes adicionais em `FinanceiroHttpPostgresIT` confirmam que a aquisição histórica não gera despesa e que a falha de persistência da despesa reverte a compra no PostgreSQL. A T-705 permanece pendente para FIN-006.5 e suas provas formais.
+
+Validação da FIN-006.4: backend 573, frontend 195 e PostgreSQL 210 testes aprovados. Lint, build, harness completo e `git diff --check` passaram. Auditoria SDD com código 1, 215 erros e 94 avisos, iguais ao baseline formal. O teste de rollback passou após a correção da fixture e exige SQLSTATE `23514` e a constraint temporária. Nenhum defeito de produção identificado. FIN-006.4 encerrada funcionalmente, com T-705 ainda aberta.

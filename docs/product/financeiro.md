@@ -248,3 +248,9 @@ A [matriz de homologação](../exec-plans/fin-006-2-homologacao-frontend.md) rel
 ## FIN-006.3 — Homologação integrada
 
 O [roteiro e as evidências](../exec-plans/fin-006-3-homologacao-integrada.md) relacionam as operações na interface ao histórico, às respostas autenticadas da API e aos dados em PostgreSQL 17 após reinicialização. A T-705 segue aberta para as regressões pecuárias da FIN-006.4.
+
+## FIN-006.4 — Regressão dos módulos pecuários
+
+A [matriz da regressão](../exec-plans/fin-006-4-regressao-pecuaria.md) relaciona AC-713 a AC-715 aos testes de compras, aquisição histórica, vendas, exclusão de animais e indicadores. O cadastro de aquisição histórica com valor foi conferido no PostgreSQL real. A aquisição conserva sua data e valor e não cria lançamento financeiro. Uma compra cuja despesa falha no PostgreSQL reverte também o animal. Os demais cenários reaproveitam as suítes existentes, inclusive os testes HTTP executados sobre PostgreSQL. A T-705 continua aberta para FIN-006.5 e provas formais.
+
+A FIN-006.4 foi concluída funcionalmente com 210 testes PostgreSQL aprovados, incluindo os dois cenários novos. As consultas pecuárias de despesas e os fluxos de compra, venda e exclusão passaram nas suítes existentes. A FIN-006.5 tratará estabilidade e fechamento da sprint.

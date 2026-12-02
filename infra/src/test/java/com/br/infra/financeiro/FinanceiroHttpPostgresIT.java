@@ -3,6 +3,7 @@ package com.br.infra.financeiro;
 import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,11 +35,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     private static final PostgreSQLContainer BANCO = iniciarBanco();
     private final jakarta.persistence.EntityManagerFactory entityManagerFactory;
+    private final com.br.usecase.manejo.RegistrarCompraAnimalUseCase compra;
 
     @Autowired
-    FinanceiroHttpPostgresIT(WebApplicationContext context, JdbcTemplate jdbc, EntityManager entityManager) {
+    FinanceiroHttpPostgresIT(WebApplicationContext context, JdbcTemplate jdbc, EntityManager entityManager,
+                            com.br.usecase.manejo.RegistrarCompraAnimalUseCase compra) {
         super(context, jdbc, entityManager);
         this.entityManagerFactory = entityManager.getEntityManagerFactory();
+        this.compra = compra;
     }
 
     private static PostgreSQLContainer iniciarBanco() {
@@ -58,6 +62,71 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     @AfterAll
     static void encerrarBanco() {
         BANCO.stop();
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-714 Aquisição histórica com valor preserva dados sem gerar lançamento financeiro no PostgreSQL")
+    void aquisicaoHistoricaNaoGeraDespesa() throws Exception {
+        String brinco = "HIST-" + java.util.UUID.randomUUID();
+        long financeirosAntes = jdbc.queryForObject("select count(*) from transacao_financeira", Long.class);
+        try {
+            String resposta = mvc.perform(post("/api/v1/animais/cadastrar")
+                            .header("Authorization", "Bearer " + token)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {"brincoRgd":"%s","dataNascimento":"2019-04-10","sexo":"FEMEA",
+                                     "categoria":"VACA","origem":"COMPRA","dataCompraHistorica":"2021-05-10",
+                                     "valorCompraHistorico":3200.00}
+                                    """.formatted(brinco)))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated())
+                    .andReturn().getResponse().getContentAsString();
+            java.util.UUID animal = java.util.UUID.fromString(resposta.replace("\"", ""));
+            var historico = jdbc.queryForMap("select data_aquisicao, valor_aquisicao from aquisicao_animal where animal_id=?", animal);
+            assertThat(historico.get("data_aquisicao")).isEqualTo(java.sql.Date.valueOf("2021-05-10"));
+            assertThat((java.math.BigDecimal) historico.get("valor_aquisicao")).isEqualByComparingTo("3200.00");
+            assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class))
+                    .isEqualTo(financeirosAntes);
+            assertThat(jdbc.queryForObject("select count(*) from transacao_financeira where centro_custo_id=?", Long.class, animal))
+                    .isZero();
+        } finally {
+            jdbc.update("delete from animal where brinco_rgd=?", brinco);
+        }
+    }
+
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DisplayName("@spec:AC-714 Falha ao persistir despesa de compra reverte também o animal no PostgreSQL")
+    void falhaFinanceiraReverteCompra() {
+        String brinco = "CR-" + java.util.UUID.randomUUID().toString().substring(0, 16);
+        long animaisAntes = jdbc.queryForObject("select count(*) from animal", Long.class);
+        long financeirosAntes = jdbc.queryForObject("select count(*) from transacao_financeira", Long.class);
+        String restricao = "teste_falha_compra";
+        try {
+            jdbc.execute("alter table transacao_financeira add constraint " + restricao
+                    + " check (descricao <> 'Compra do animal " + brinco + "')");
+            var comando = new com.br.usecase.dto.RegistrarCompraAnimalCommand(brinco,
+                    LocalDate.of(2020, 1, 1), com.br.core.domain.enums.Sexo.FEMEA,
+                    com.br.core.domain.enums.Categoria.VACA, null, LocalDate.of(2025, 1, 10),
+                    new java.math.BigDecimal("3200.00"));
+            Throwable falha = org.assertj.core.api.Assertions.catchThrowable(() -> compra.executar(comando));
+            assertThat(falha).hasRootCauseInstanceOf(org.postgresql.util.PSQLException.class);
+            while (falha.getCause() != null) {
+                falha = falha.getCause();
+            }
+            var erroSql = (org.postgresql.util.PSQLException) falha;
+            assertThat(erroSql.getSQLState()).isEqualTo("23514");
+            assertThat(erroSql.getServerErrorMessage()).isNotNull();
+            assertThat(erroSql.getServerErrorMessage().getConstraint()).isEqualTo(restricao);
+            assertThat(jdbc.queryForObject("select count(*) from animal where brinco_rgd=?", Long.class, brinco))
+                    .isZero();
+            assertThat(jdbc.queryForObject("select count(*) from animal", Long.class)).isEqualTo(animaisAntes);
+            assertThat(jdbc.queryForObject("select count(*) from transacao_financeira", Long.class))
+                    .isEqualTo(financeirosAntes);
+        } finally {
+            jdbc.execute("alter table transacao_financeira drop constraint if exists " + restricao);
+            jdbc.update("delete from animal where brinco_rgd=?", brinco);
+        }
     }
 
     @ParameterizedTest
