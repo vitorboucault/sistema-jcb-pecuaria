@@ -261,3 +261,10 @@ A FIN-006.4 foi concluída funcionalmente com 210 testes PostgreSQL aprovados, i
 A [matriz consolidada e as evidências](../exec-plans/fin-006-5-fechamento-financeiro.md) reúnem a validação do escopo sem recorrências. Receita financeira manual de uma venda não aumenta a receita operacional nem altera a margem produtiva por hectare. Os resumos mensais e anuais foram reconciliados entre interface, API e PostgreSQL, inclusive com vencidos positivos, datas em exercícios distintos e reenvios manuais após perda real de resposta. Nenhum contrato ou cálculo de produção foi alterado.
 
 A FIN-003 permanece no backlog. O fechamento funcional do escopo entregue é separado da aprovação formal da T-705 e da feature, que exige as provas individuais e os critérios de recorrências ainda pendentes. Os resultados das três rodadas de estabilidade frontend e do harness estão registrados no plano FIN-006.5.
+
+
+## Encerramento funcional da sprint
+
+FIN-001, FIN-002, FIN-004, FIN-005 e FIN-006 estão concluídas funcionalmente para o escopo sem recorrências. FIN-003 continua no backlog; portanto, geração de contas recorrentes não está disponível. A [matriz final de escopo, evidências e condições de integração](../exec-plans/financeiro-essencial-encerramento.md) e o [plano FIN-006.5](../exec-plans/fin-006-5-fechamento-financeiro.md) registram a homologação e os resultados.
+
+Na validação final de 02/12/2026, o harness completo passou com 573 testes backend, 195 frontend e 211 PostgreSQL; o diff passou. A auditoria SDD conserva 215 erros e 94 avisos, sem prova formal integral da T-705. O estado funcional não altera esse estado formal.

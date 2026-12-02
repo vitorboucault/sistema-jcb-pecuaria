@@ -340,3 +340,10 @@ Validação da FIN-006.4: backend 573, frontend 195 e PostgreSQL 210 testes apro
 Incremento de T-705, base `7a10051`. O teste `FinanceiroHttpPostgresIT.receitaManualPreservaMargemProdutiva` complementa AC-715 com receita operacional de 3.000 e margem de 250/ha inalteradas após receita manual. O roteiro `scripts/fin-006-3.mjs` compara chave/UUID/payload/versão e snapshots de auditoria em reenvios, reconcilia dois meses e o ano com exclusão de outro exercício e confere os sete indicadores com receitas e despesas vencidas positivas. Evidências da execução de 02/12/2026 em `docs/exec-plans/evidencias/fin-006-5.zip`.
 
 A matriz individual e os resultados estão em `docs/exec-plans/fin-006-5-fechamento-financeiro.md`. Não foram alterados código de produção, migrations ou contratos. T-705 permanece pendente: AC-705–AC-707 ainda dependem da FIN-003 e o reporter global não substitui provas individuais válidas. O fechamento funcional sem recorrências não encerra formalmente a feature.
+
+
+### Encerramento funcional da sprint Financeiro Essencial — 02/12/2026
+
+Estado das entregas no escopo autorizado: FIN-001 especificação/modelagem concluída; FIN-002 backend financeiro concluído; FIN-003 recorrências no backlog; FIN-004 consultas/indicadores concluídos; FIN-005 interfaces concluídas sem recorrências; FIN-006 homologação concluída sem recorrências. A matriz AC-700–AC-744, evidências e limites estão em [financeiro-essencial-encerramento.md](../../../docs/exec-plans/financeiro-essencial-encerramento.md) e [FIN-006.5](../../../docs/exec-plans/fin-006-5-fechamento-financeiro.md).
+
+Validação final em 02/12/2026: `check-all.sh` com Docker acessível código 0 (573 backend, 195 frontend, 211 PostgreSQL, lint/build); `git diff --check` código 0; `audit --ci` código 1, 215 erros e 94 avisos (baseline idêntico). A tentativa inicial sem Docker terminou em 1 depois do backend/frontend; a repetição completa utilizou o socket existente sem alterar o harness. T-705 e o estado formal da feature permanecem pendentes. AC-705–AC-707 continuam adiados com FIN-003. Não executar `verify` indiscriminado via reporter `exitcode`.

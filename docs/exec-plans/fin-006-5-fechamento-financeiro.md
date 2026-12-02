@@ -9,8 +9,8 @@ Consolidar a homologação do escopo financeiro sem recorrências, demonstrando 
 - [x] Revisar as matrizes FIN-006.1–FIN-006.4, os critérios originais e a implementação das consultas.
 - [x] Complementar o teste PostgreSQL AC-715 e o roteiro integrado com reconciliação e identidade dos reenvios.
 - [x] Executar o roteiro em banco vazio com build atualizado (02/12/2026, 110 requisições).
-- [ ] Executar backend, PostgreSQL, frontend três vezes consecutivas, harness completo e auditoria.
-- [ ] Consolidar a matriz individual e atualizar todos os documentos aplicáveis.
+- [x] Executar backend 573, PostgreSQL 211, frontend três vezes (195 cada), harness completo e auditoria em 02/12/2026.
+- [x] Consolidar a matriz AC-700–AC-744 e atualizar SPEC, tasks, produto e arquitetura.
 
 ## Context and Orientation
 
@@ -42,7 +42,7 @@ Os testes usam bancos descartáveis. O roteiro encerra navegador, Spring e cont�
 
 ## Outcomes & Retrospective
 
-Em execução. Resultados e encerramento funcional dependem das validações abaixo; T-705 e feature não estão formalmente encerradas. AC-705, AC-706 e AC-707 permanecem adiados com FIN-003.
+FIN-006 está funcionalmente homologada no escopo sem recorrências. O harness final passou; `git diff --check` passou; audit retornou 215 erros e 94 avisos, iguais ao baseline. Não houve defeito bloqueante nem mudança de produção. AC-705, AC-706 e AC-707 permanecem adiados com FIN-003. T-705 e a feature continuam formalmente pendentes enquanto não houver provas SDD integrais válidas.
 
 
 ## Evidência integrada desta execução
@@ -124,3 +124,14 @@ As três execuções consecutivas de `check-frontend.sh` usaram `maxWorkers: 2`,
 Backend aprovou 573 testes em 43,24 s. PostgreSQL aprovou 211 testes em 28,64 s (195 HTTP, 12 persistência e 4 Rebanho), sem falhas, erros ou ignorados. O incremento de um teste é exclusivamente o complemento AC-715. O baseline frontend e backend permanece inalterado. Logs locais: `/tmp/fin65-back.log`, `/tmp/fin65-pg.log`, `/tmp/fin65-front-{1,2,3}.log`.
 
 A preparação exigiu acesso externo ao sandbox para o socket Docker e escrita de artefatos Maven em `~/.m2`. O Docker estava disponível; não houve contorno dos scripts. Na revisão das evidências, o nome comum dos arquivos de cadastro/recebimento foi separado e as capturas passaram a incluir a página inteira em viewport desktop. São correções do roteiro de homologação, sem mudanças de produto. A execução final `fin63-evidencias-1XYNHs` foi concluída e arquivada; o log é `/tmp/fin65-e2e-final.log`. A execução anterior também passou nas asserções, mas foi substituída no arquivo de evidências pela versão com três documentos de idempotência separados e capturas completas.
+
+
+## Validação final do encerramento — 02/12/2026
+
+`./scripts/check-all.sh` foi executado primeiro sem acesso ao Docker: backend (573) e frontend (195) passaram, porém o script terminou com código 1 porque não encontrou Docker. O mesmo harness foi repetido com `DOCKER_HOST=unix:///Users/vbcripto/.docker/run/docker.sock` e `TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock`; terminou com código 0, backend 573, frontend 195, PostgreSQL 211, zero falhas/erros/skips, lint e build aprovados. `git diff --check` terminou com código 0. A auditoria `audit --ci` terminou com código 1 e 215 erros/94 avisos, idênticos ao baseline. Logs: `/tmp/fin65-close-all.log`, `/tmp/fin65-close-all-docker.log`, `/tmp/fin65-close-diff.log` e `/tmp/fin65-close-audit.log`.
+
+O reporter SDD permanece `exitcode`: não oferece resultado individual por teste e não permite concluir provas integrais por AC a partir do sucesso do harness. Assim, os 215 erros/94 avisos e os critérios AC-705–AC-707 adiados seguem explicitamente pendentes; nenhum `verify` coletivo foi executado. Gate documental aplicado: SPEC, tasks, produto, arquitetura e plano indicam o estado real; as evidências FIN-006.1–FIN-006.5 são referenciadas sem cópia das matrizes anteriores.
+
+## Outcomes & Retrospective
+
+As entregas FIN-001, FIN-002, FIN-004, FIN-005 e FIN-006 estão funcionalmente homologadas para o escopo sem recorrências; FIN-003 permanece no backlog. Os fluxos financeiros, consultas, dashboards, integrações pecuárias, estabilidade e evidências PostgreSQL foram revisados. Nenhum defeito bloqueante foi encontrado nesta revisão final. A branch `feature/financeiro-core` está limpa em `f8c80b5`, 30 commits à frente de `main` e sem commits exclusivos da `main` (`git rev-list --left-right --count main...HEAD` = `0 30`). O diff de integração contém documentação, código, testes, migrations V12/V13 e frontend do escopo financeiro; não há conflito textual indicado por essa comparação. É tecnicamente apta para abrir PR de revisão, condicionada à aceitação explícita das pendências formais de recorrências/SDD. Nenhum PR ou merge foi criado.
