@@ -65,3 +65,8 @@ O procedimento `verify` foi consultado. O reporter configurado é `exitcode`, qu
 ## Outcomes & Retrospective
 
 As regressões de compras, aquisições históricas, vendas, exclusão de animais e indicadores passaram com persistência real nos cenários HTTP compartilhados e nos dois testes PostgreSQL adicionais. Nenhum defeito de produção foi identificado. A revisão do teste de rollback eliminou um falso positivo da fixture. A FIN-006.4 está funcionalmente concluída. O fechamento formal da T-705 continua reservado à FIN-006.5.
+
+
+## Complemento FIN-006.5 — 02/12/2026
+
+A [consolidação final](fin-006-5-fechamento-financeiro.md) complementa este registro histórico. A nova execução real em [fin-006-5.zip](evidencias/fin-006-5.zip) contém 110 requisições e reconciliações de meses distintos, ano, outro exercício e vencidos positivos. Os reenvios com resposta perdida comparam payload, chave, identidade, versão e histórico. O novo teste PostgreSQL AC-715 compara diretamente receita operacional de 3.000 e margem de 250/ha antes e depois da receita manual de 3.000. Resultados de estabilidade, harness e situação formal encontram-se no plano FIN-006.5; recorrências seguem adiadas e T-705 não recebe fechamento formal automático.

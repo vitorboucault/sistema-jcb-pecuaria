@@ -36,3 +36,8 @@ Na preparação, o fechamento do socket pelo proxy permitiu ao Chrome repetir o 
 ## Validações finais
 
 Após o cenário integrado, passaram em sequência check-backend (573 testes), check-frontend (195 testes, lint e build), check-postgres (208 testes), check-all e git diff --check. Os totais coincidem com o baseline. A auditoria SDD retornou código 1 com 215 erros e 94 avisos, também iguais ao baseline. FIN-006.3 está homologada funcionalmente. T-705 segue aberta e a próxima parcela é FIN-006.4.
+
+
+## Complemento FIN-006.5 — 02/12/2026
+
+A [consolidação final](fin-006-5-fechamento-financeiro.md) complementa este registro histórico. A nova execução real em [fin-006-5.zip](evidencias/fin-006-5.zip) contém 110 requisições e reconciliações de meses distintos, ano, outro exercício e vencidos positivos. Os reenvios com resposta perdida comparam payload, chave, identidade, versão e histórico. O novo teste PostgreSQL AC-715 compara diretamente receita operacional de 3.000 e margem de 250/ha antes e depois da receita manual de 3.000. Resultados de estabilidade, harness e situação formal encontram-se no plano FIN-006.5; recorrências seguem adiadas e T-705 não recebe fechamento formal automático.

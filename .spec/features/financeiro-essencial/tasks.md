@@ -4,7 +4,7 @@
 
 Premissa atual confirmada pelo usuário: o financeiro começa do zero, sem registros antigos.
 
-FIN-001 é documental. FIN-002 será executada incrementalmente; FIN-002.1 (domínio), FIN-002.2 (persistência) e FIN-002.3 (cadastro/consulta por UUID e validação dos centros) estão autorizadas nas entregas incrementais. FIN-002.4 (confirmação integral) e FIN-002.5 (correções/auditoria/idempotência) estão autorizadas. FIN-002.5 está implementada no backend. FIN-004 e FIN-005 avançam incrementalmente, FIN-003 está adiada e FIN-006 permanece planejada. As tarefas permanecem pendentes no motor até as provas integrais aplicáveis; o registro documental de FIN-001 não simula PASS funcional. IDs SDD globais são distintos dos códigos das entregas.
+FIN-001 é documental. FIN-002 será executada incrementalmente; FIN-002.1 (domínio), FIN-002.2 (persistência) e FIN-002.3 (cadastro/consulta por UUID e validação dos centros) estão autorizadas nas entregas incrementais. FIN-002.4 (confirmação integral) e FIN-002.5 (correções/auditoria/idempotência) estão autorizadas. FIN-002.5 está implementada no backend. FIN-004 e FIN-005 estão entregues no escopo sem recorrências; FIN-003 está adiada e FIN-006 consolida a homologação na FIN-006.5. As tarefas permanecem pendentes no motor até as provas integrais aplicáveis; o registro documental de FIN-001 não simula PASS funcional. IDs SDD globais são distintos dos códigos das entregas.
 
 ## T-700 — FIN-001 — Especificação e modelagem [pendente]
 - Refs: US-700, US-701, US-702, US-703, US-704, US-705
@@ -50,7 +50,7 @@ FIN-002.1 não implementa persistência/leitura de AC-700 nem existência real d
 
 ## T-705 — FIN-006 — Testes integrados, documentação e fechamento da sprint [pendente]
 - Refs: AC-700, AC-701, AC-702, AC-703, AC-704, AC-705, AC-706, AC-707, AC-708, AC-709, AC-710, AC-711, AC-712, AC-713, AC-714, AC-715
-- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md, scripts/fin-006-3.mjs, docs/exec-plans/fin-006-3-homologacao-integrada.md, docs/exec-plans/evidencias/fin-006-3.zip, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpPostgresIT.java, docs/exec-plans/fin-006-4-regressao-pecuaria.md
+- Arquivos: docs/product/financeiro.md, docs/architecture/database.md, .spec/features/financeiro-essencial/spec.md, .spec/features/financeiro-essencial/tasks.md, scripts/fin-006-3.mjs, docs/exec-plans/fin-006-3-homologacao-integrada.md, docs/exec-plans/evidencias/fin-006-3.zip, infra/src/test/java/com/br/infra/financeiro/FinanceiroHttpPostgresIT.java, docs/exec-plans/fin-006-4-regressao-pecuaria.md, docs/exec-plans/fin-006-5-fechamento-financeiro.md, docs/exec-plans/evidencias/fin-006-5.zip
 - Notas: Homologa o escopo sem recorrências após a FIN-004.5 e as interfaces não recorrentes da FIN-005, sobre a FIN-002. O fechamento integral da feature ainda depende das entregas e provas de recorrências. Exercitar HTTP autenticado e persistência real, inicialização de banco vazio, atomicidade e concorrência, compras e ausência de efeitos na aquisição histórica/venda atual. Executar check-backend, check-frontend, check-all, diff --check, verify e audit --ci. Documentar evidência por critério; só fechar implementação com provas. Não implementar a sprint Vendas.
 
 ## Sequência e riscos
@@ -333,3 +333,10 @@ O [roteiro e as evidências](../../../docs/exec-plans/fin-006-3-homologacao-inte
 A [matriz AC-713 a AC-715](../../../docs/exec-plans/fin-006-4-regressao-pecuaria.md) reutiliza os testes de compra, venda, exclusão e indicadores. Dois testes adicionais em `FinanceiroHttpPostgresIT` confirmam que a aquisição histórica não gera despesa e que a falha de persistência da despesa reverte a compra no PostgreSQL. A T-705 permanece pendente para FIN-006.5 e suas provas formais.
 
 Validação da FIN-006.4: backend 573, frontend 195 e PostgreSQL 210 testes aprovados. Lint, build, harness completo e `git diff --check` passaram. Auditoria SDD com código 1, 215 erros e 94 avisos, iguais ao baseline formal. O teste de rollback passou após a correção da fixture e exige SQLSTATE `23514` e a constraint temporária. Nenhum defeito de produção identificado. FIN-006.4 encerrada funcionalmente, com T-705 ainda aberta.
+
+
+### FIN-006.5 — Estabilidade e fechamento funcional sem recorrências
+
+Incremento de T-705, base `7a10051`. O teste `FinanceiroHttpPostgresIT.receitaManualPreservaMargemProdutiva` complementa AC-715 com receita operacional de 3.000 e margem de 250/ha inalteradas após receita manual. O roteiro `scripts/fin-006-3.mjs` compara chave/UUID/payload/versão e snapshots de auditoria em reenvios, reconcilia dois meses e o ano com exclusão de outro exercício e confere os sete indicadores com receitas e despesas vencidas positivas. Evidências da execução de 02/12/2026 em `docs/exec-plans/evidencias/fin-006-5.zip`.
+
+A matriz individual e os resultados estão em `docs/exec-plans/fin-006-5-fechamento-financeiro.md`. Não foram alterados código de produção, migrations ou contratos. T-705 permanece pendente: AC-705–AC-707 ainda dependem da FIN-003 e o reporter global não substitui provas individuais válidas. O fechamento funcional sem recorrências não encerra formalmente a feature.

@@ -36,6 +36,8 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     private static final PostgreSQLContainer BANCO = iniciarBanco();
     private final jakarta.persistence.EntityManagerFactory entityManagerFactory;
     private final com.br.usecase.manejo.RegistrarCompraAnimalUseCase compra;
+    private final WebApplicationContext contexto;
+    private final EntityManager persistencia;
 
     @Autowired
     FinanceiroHttpPostgresIT(WebApplicationContext context, JdbcTemplate jdbc, EntityManager entityManager,
@@ -43,6 +45,8 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
         super(context, jdbc, entityManager);
         this.entityManagerFactory = entityManager.getEntityManagerFactory();
         this.compra = compra;
+        this.contexto = context;
+        this.persistencia = entityManager;
     }
 
     private static PostgreSQLContainer iniciarBanco() {
@@ -62,6 +66,46 @@ class FinanceiroHttpPostgresIT extends FinanceiroHttpTest {
     @AfterAll
     static void encerrarBanco() {
         BANCO.stop();
+    }
+
+    @Test
+    @DisplayName("@spec:AC-715 Receita manual da venda não duplica receita operacional nem margem por hectare no PostgreSQL")
+    void receitaManualPreservaMargemProdutiva() throws Exception {
+        var inicio = LocalDate.of(2025, 1, 1);
+        var fim = LocalDate.of(2025, 12, 31);
+        var pasto = java.util.UUID.randomUUID();
+        jdbc.update("insert into pasto (id,nome,area_hectares) values (?, 'Pasto FIN65', 10)", pasto);
+        var animal = compra.executar(new com.br.usecase.dto.RegistrarCompraAnimalCommand(
+                "FIN65-" + java.util.UUID.randomUUID().toString().substring(0, 12),
+                LocalDate.of(2020, 1, 1), com.br.core.domain.enums.Sexo.FEMEA,
+                com.br.core.domain.enums.Categoria.VACA, null, null, null));
+        contexto.getBean(com.br.usecase.manejo.RegistrarVendaAnimalUseCase.class).executar(
+                new com.br.usecase.dto.RegistrarVendaCommand(animal, LocalDate.of(2025, 1, 10),
+                        com.br.core.domain.enums.ModalidadeVenda.POR_CABECA, 300.0, null,
+                        new java.math.BigDecimal("3000.00")));
+        mvc.perform(post("/api/v1/financeiro/lancamentos").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(cadastroFinanceiro(java.util.UUID.randomUUID(), "Custo conhecido FIN65", "500")))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+        persistencia.flush();
+        var vendas = contexto.getBean(com.br.core.domain.repository.VendaAnimalRepository.class);
+        var margem = contexto.getBean(com.br.usecase.financeiro.CalcularMargemBrutaHectareUseCase.class);
+        var receitaAntes = vendas.somarReceitasNoPeriodo(inicio, fim);
+        var margemAntes = margem.executar(inicio, fim);
+        assertThat(receitaAntes).isEqualByComparingTo("3000.00");
+        assertThat(margemAntes).isEqualByComparingTo("250.00");
+
+        String receita = cadastroFinanceiro(java.util.UUID.randomUUID(), "Receita da mesma venda FIN65", "3000")
+                .replace("\"DESPESA\"", "\"RECEITA\"").replace("\"ENERGIA\"", "\"VENDA_ANIMAIS\"");
+        mvc.perform(post("/api/v1/financeiro/lancamentos").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(receita))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.status().isCreated());
+        persistencia.flush();
+        persistencia.clear();
+        assertThat(jdbc.queryForObject("select sum(valor) from transacao_financeira where tipo='RECEITA'",
+                java.math.BigDecimal.class)).isEqualByComparingTo("3000.00");
+        assertThat(vendas.somarReceitasNoPeriodo(inicio, fim)).isEqualByComparingTo(receitaAntes);
+        assertThat(margem.executar(inicio, fim)).isEqualByComparingTo(margemAntes);
     }
 
     @Test

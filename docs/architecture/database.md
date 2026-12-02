@@ -32,6 +32,9 @@ O versionamento do esquema é gerenciado exclusivamente pelo **Flyway**.
 10. `V10__Create_Aquisicao_Animal.sql`: Dados econômicos históricos opcionais da aquisição do animal, com unicidade por animal, valor positivo, ao menos um dado conhecido e FK com `ON DELETE CASCADE`.
 11. `V11__Allow_Null_Data_Nascimento_Animal.sql`: Permite `NULL` em `animal.data_nascimento` para animais históricos cujo nascimento é desconhecido, preservando as datas já existentes.
 
+12. `V12__Evolve_Transacao_Financeira.sql`: Descrição e situação obrigatórias, vencimento, efetivação, origem operacional, constraints de situação/origem e índices financeiros.
+13. `V13__Add_Financeiro_Auditoria_Versao.sql`: Versão, chave de operação única, exclusão lógica, autoria/instantes e histórico JSONB; índice de lançamentos ativos.
+
 ---
 
 ## 3. Convenções de Modelagem e Nomenclatura
@@ -41,3 +44,10 @@ O versionamento do esquema é gerenciado exclusivamente pelo **Flyway**.
 - **Chaves Estrangeiras**: Criar restrições com prefixo explícito `fk_<tabela_origem>_<tabela_destino>` e índices nas colunas de relacionamento.
 - **Enums**: Mapeados como `VARCHAR(30)` ou `VARCHAR(50)`, correspondendo fielmente aos nomes dos enums em Java no `core`.
 - **Aquisição histórica**: `aquisicao_animal` é separada de `animal` e de `transacao_financeira`; representa custo conhecido do animal, não uma movimentação de caixa atual.
+
+
+## 4. Integridade financeira e homologação
+
+`transacao_financeira` continua compartilhada com despesas operacionais. `DespesaRepository` restringe suas leituras a despesas ativas por referência e tipo de centro. Receitas financeiras manuais não integram `venda_animal` nem os indicadores produtivos de receita e margem por hectare. Exclusão financeira é lógica, conserva a linha e seu histórico JSONB; o centro polimórfico pode preservar uma referência histórica sem entidade pecuária ativa.
+
+A [FIN-006.5](../exec-plans/fin-006-5-fechamento-financeiro.md) complementa os testes PostgreSQL com uma venda de 3.000, despesas de 500 e área de 10 hectares: a receita manual de 3.000 não muda receita operacional nem margem de 250/ha. O roteiro real cria PostgreSQL 17 vazio, aplica Flyway, reconcilia resumo mensal/anual e vencidos com SQL e verifica a preservação após reiniciar o backend. Reenvios idempotentes mantêm linha, versão e eventos. Nenhuma migration foi alterada nesta homologação; recorrências permanecem fora do schema implementado.

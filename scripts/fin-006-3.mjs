@@ -92,6 +92,7 @@ try{
         return result.result.value;
     }
     await call('Page.enable');
+    await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
     await call('Fetch.enable',{patterns:[{urlPattern:'*/api/v1/financeiro/*',requestStage:'Response'}]});
     const interact=async(fn,...args)=>wait(()=>evaluate('('+fn.toString()+')(...'+JSON.stringify(args)+')'),String(args[0]));
     const click=(name,row)=>interact((name,row)=>{
@@ -106,22 +107,36 @@ try{
     },selector,value);
     const visible=str=>interact(s=>document.body.innerText.toLowerCase().includes(s.toLowerCase()),str);
     const go=path=>call('Page.navigate',{url:origin+path});
-    const shot=async(name)=>writeFile(join(out,name+'.png'),Buffer.from((await call('Page.captureScreenshot')).data,'base64'));
-    const rows=()=>JSON.parse(sql("select coalesce(json_agg(t order by descricao),'[]') from (select id,tipo,descricao,valor,situacao,data_transacao,data_efetivacao,data_vencimento,versao,excluido_em,historico_alteracoes from transacao_financeira)t"));
+    const shot=async(name)=>{
+        const {cssContentSize}=await call('Page.getLayoutMetrics');
+        const capture=await call('Page.captureScreenshot',{captureBeyondViewport:true,clip:{...cssContentSize,scale:1}});
+        await writeFile(join(out,name+'.png'),Buffer.from(capture.data,'base64'));
+    };
+    const rows=()=>JSON.parse(sql("select coalesce(json_agg(t order by descricao),'[]') from (select id,chave_operacao,tipo,descricao,valor,situacao,data_transacao,data_efetivacao,data_vencimento,versao,excluido_em,historico_alteracoes from transacao_financeira)t"));
     const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bahia'}).format(new Date());
-    async function check(stage, expected){
+    async function check(stage, expected, year=Number(today.slice(0,4)), month=Number(today.slice(5,7))){
         const begin=trace.length;
         await go('/financeiro/visao-geral');
-        const actual=await wait(()=>evaluate("(()=>{const a=[...document.querySelectorAll('section[aria-label=\"Resumo financeiro\"] dd')];return a.length===7 && a.map(e=>Number(e.firstChild.textContent.replace(/[^0-9,-]/g,'').replace(',','.')))})()"),stage);
+        await visible('Receitas recebidas');
+        await input('input[inputmode=numeric]',String(year));
+        await input('select',month===null?'':String(month));
+        const query='/api/v1/financeiro/resumo?'+new URLSearchParams({ano:year,...(month===null?{}:{mes:month})});
+        await wait(()=>trace.slice(begin).some(t=>t.url===query&&t.status===200),'resumo do período');
+        const actual=await wait(()=>evaluate("(()=>{const a=[...document.querySelectorAll('section[aria-label=\"Resumo financeiro\"] dd')];return document.querySelector('section[aria-label=\"Resumo financeiro\"]').getAttribute('aria-busy')==='false' && a.length===7 && a.map(e=>Number(e.firstChild.textContent.replace(/[^0-9,-]/g,'').replace(',','.')))})()"),stage);
         assert.deepEqual(actual,expected);
-        const response=trace.slice(begin).find(t=>t.url.includes('/financeiro/resumo?')&&t.status===200);
+        const response=trace.slice(begin).findLast(t=>t.url===query&&t.status===200);
         const data=JSON.parse(response.response);
         assert.deepEqual(['receitasRecebidas','despesasPagas','resultado','receitasPendentes','despesasPendentes','receitasVencidas','despesasVencidas'].map(k=>data[k]),expected);
         const persisted=rows(), totals=[0,0,0,0,0,0,0];
+        const prefix=String(year).padStart(4,'0')+(month===null?'':'-'+String(month).padStart(2,'0'));
+        const inPeriod=date=>date?.startsWith(prefix);
         for(const r of persisted.filter(r=>!r.excluido_em)){
             const receita=r.tipo==='RECEITA';
-            if(r.situacao==='EFETIVADO'&&r.data_efetivacao.startsWith(today.slice(0,7)))totals[receita?0:1]+=r.valor;
-            if(r.situacao==='PENDENTE'&&r.data_transacao.startsWith(today.slice(0,7)))totals[receita?3:4]+=r.valor;
+            if(r.situacao==='EFETIVADO'&&inPeriod(r.data_efetivacao))totals[receita?0:1]+=r.valor;
+            if(r.situacao==='PENDENTE'&&inPeriod(r.data_transacao)){
+                totals[receita?3:4]+=r.valor;
+                if(r.data_vencimento && r.data_vencimento<today)totals[receita?5:6]+=r.valor;
+            }
         }
         totals[2]=totals[0]-totals[1];assert.deepEqual(totals,expected);
         await writeFile(join(out,stage+'.json'),JSON.stringify({expected,actual,data,persisted},null,2));await shot(stage); console.log(stage,actual);
@@ -130,20 +145,54 @@ try{
     await go('/financeiro');
     await input('input[type=text]','dono');await input('input[type=password]','123456');await click('Acessar Fazenda');
     await visible('Financeiro do mês');await go('/financeiro');
+    async function retryLost(begin, method, button, description){
+        await visible(button);
+        // Observation window after the UI has entered recovery: no automatic mutation.
+        await sleep(500);
+        const mutations=()=>trace.slice(begin).filter(t=>['POST','PATCH','DELETE'].includes(t.method));
+        assert.equal(mutations().length,1,'Sem reenvio automático antes da decisão explícita');
+        const original=mutations()[0];
+        assert.equal(original.method,method);assert.equal(original.lost,true);
+        const originalPayload=JSON.parse(original.request);
+        const saved=rows().filter(r=>r.descricao===description);
+        assert.equal(saved.length,1);
+        const row=saved[0];
+        if(originalPayload.chaveOperacao)assert.equal(row.chave_operacao,originalPayload.chaveOperacao);
+        else {
+            assert.ok(original.url.includes(row.id));
+            assert.equal(row.versao,originalPayload.versao+1);
+        }
+        await click(button);
+        await wait(()=>mutations().length>=2,'reenvio manual concluído');
+        await wait(()=>evaluate("!document.querySelector('[role=dialog]')"),'recuperação encerrada');
+        await sleep(500);
+        assert.equal(mutations().length,2);
+        const resent=mutations()[1];
+        assert.equal(resent.method,original.method);assert.equal(resent.url,original.url);
+        assert.equal(resent.request,original.request,'Payload, chave e versão originais');
+        assert.ok(resent.status>=200&&resent.status<300);assert.equal(resent.lost,false);
+        assert.equal(resent.response,original.response,'Identidade da resposta idempotente');
+        assert.deepEqual(rows().filter(r=>r.descricao===description),saved,'Sem nova versão ou auditoria');
+        await writeFile(join(out,'idempotencia-'+description.replaceAll(' ','-')+'-'+(originalPayload.chaveOperacao?'cadastro':method)+'.json'),
+            JSON.stringify({original,resent,persisted:row},null,2));
+    }
     async function create(tipo,desc,valor,loss=false){
         await click('Novo lançamento');await input('#cadastro-tipo',tipo);await input('#cadastro-descricao',desc);
         await input('#cadastro-valor',String(valor));await input('#cadastro-categoria',tipo==='RECEITA'?'VENDA_LEITE':'ENERGIA');
         await input('#cadastro-referencia-data',today);
+        const begin=trace.length;
         if(loss)drop='POST';
         await click('Salvar lançamento');
-        if(loss)await click('Tentar novamente a mesma operação');
+        if(loss)await retryLost(begin,'POST','Tentar novamente a mesma operação',desc);
         await visible(desc);
         await wait(()=>evaluate("!document.querySelector('[role=dialog]')"),'cadastro fechado');
     }
     await create('RECEITA','Receita FIN63',1500,true);await create('DESPESA','Despesa FIN63',500);
     await click('Contas a pagar');await visible('Despesa FIN63');await click('Contas a receber');await visible('Receita FIN63');
     await check('cadastro',[0,0,0,1500,500,0,0]);
-    await click('Registrar recebimento','Receita FIN63');drop='POST';await click('Confirmar');await click('Reenviar mesma confirmação');await visible('Recebimento confirmado');
+    await click('Registrar recebimento','Receita FIN63');
+    const receiptBegin=trace.length;drop='POST';await click('Confirmar');
+    await retryLost(receiptBegin,'POST','Reenviar mesma confirmação','Receita FIN63');await visible('Recebimento confirmado');
     await check('recebimento',[1500,0,1500,0,500,0,0]);
     await click('Registrar pagamento','Despesa FIN63');await click('Confirmar');await visible('Pagamento confirmado');
     await check('pagamento',[1500,500,1000,0,0,0,0]);
@@ -152,7 +201,8 @@ try{
     await check('correcao',[1500,600,900,0,0,0,0]);
     await click('Excluir','Despesa FIN63');await input('label:Motivo da exclusão','Exclusão FIN63');
     await interact(()=>{const e=document.querySelector('[role=dialog] input[type=checkbox]');if(e){e.click();return true;}},'confirmação');
-    drop='DELETE';await click('Confirmar exclusão');await click('Reenviar exclusão original');
+    const deleteBegin=trace.length;drop='DELETE';await click('Confirmar exclusão');
+    await retryLost(deleteBegin,'DELETE','Reenviar exclusão original','Despesa FIN63');
     await click('Ver histórico do lançamento excluído');await visible('Exclusão FIN63');await shot('historico-exclusao');await click('Fechar');
     await check('exclusao',[1500,0,1500,0,0,0,0]);
     const before=rows();assert.equal(before.length,2);
@@ -176,7 +226,22 @@ try{
     await go('/financeiro/visao-geral');await visible('Receitas recebidas');
     const cards=()=>evaluate("[...document.querySelectorAll('section dd')].map(e=>Number(e.firstChild.textContent.replace(/[^0-9,-]/g,'').replace(',','.')))");
     assert.deepEqual(await cards(),[1500,10,1490,0,0,0,0]);
-    await input('select','');await wait(()=>trace.some(t=>t.url==='/api/v1/financeiro/resumo?ano='+today.slice(0,4)),'resumo anual');await visible('Receitas recebidas');assert.deepEqual(await cards(),[1500,10,1490,0,0,0,0]);await shot('ano');
+    const year=Number(today.slice(0,4))-1;
+    for(const [date,tipo,valor] of [[`${year}-01-10`,'RECEITA',170],[`${year}-02-10`,'RECEITA',230],
+            [`${year}-01-20`,'DESPESA',30],[`${year}-02-20`,'DESPESA',70],
+            [`${year-1}-01-10`,'RECEITA',9000],[`${year-1}-02-10`,'DESPESA',8000]]){
+        await seed({descricao:'Consolidação '+date+tipo,tipo,categoria:tipo==='RECEITA'?'VENDA_LEITE':'ENERGIA',
+            dataReferencia:date,dataEfetivacao:date,situacao:'EFETIVADO',valor});
+    }
+    await check('consolidacao-janeiro',[170,30,140,0,0,0,0],year,1);
+    await check('consolidacao-fevereiro',[230,70,160,0,0,0,0],year,2);
+    await check('consolidacao-anual',[400,100,300,0,0,0,0],year,null);
+    const months=[];
+    for(let month=1;month<=12;month++)months.push(await api('GET','/api/v1/financeiro/resumo?ano='+year+'&mes='+month));
+    const annual=await api('GET','/api/v1/financeiro/resumo?ano='+year);
+    const fields=['receitasRecebidas','despesasPagas','resultado','receitasPendentes','despesasPendentes','receitasVencidas','despesasVencidas'];
+    for(const field of fields)assert.equal(months.reduce((sum,m)=>sum+m[field],0),annual[field]);
+    await writeFile(join(out,'consolidacao-12-meses.json'),JSON.stringify({year,months,annual},null,2));
     await go('/dashboard');await visible('Faturamento recebido');
     assert.deepEqual((await cards()).slice(0,3),[1500,10,1490]);await shot('executivo');
     const vencimentos=[shifted(today,-1),today,shifted(today,1),null];
@@ -186,6 +251,12 @@ try{
         await interact((desc,label)=>[...document.querySelectorAll('tr')].some(r=>r.innerText.includes(desc)&&r.innerText.toLowerCase().includes(label.toLowerCase())), 'Vencimento '+i,label);
     }
     await shot('vencimentos');
+    for(const [i,dataVencimento] of vencimentos.entries())await seed({descricao:'Recebível '+i,
+        tipo:'RECEITA',categoria:'VENDA_LEITE',valor:11+i,dataVencimento});
+    await seed({descricao:'Vencida fora do período',tipo:'RECEITA',categoria:'VENDA_LEITE',valor:999,
+        dataReferencia:`${year-1}-01-01`,dataVencimento:`${year-1}-01-02`});
+    await check('vencidos-reconciliados',[1500,10,1490,50,4,11,1]);
+
     for(let i=0;i<17;i++)await seed({descricao:'Paginação '+i});
     await go('/financeiro');await interact(()=>{const e=[...document.querySelectorAll('button[aria-expanded]')].find(e=>e.offsetWidth&&e.textContent.trim().startsWith('Filtros'));if(e){e.click();return true;}},'Filtros');
     const filtro=(nome,val)=>interact((nome,val)=>{
@@ -202,6 +273,7 @@ try{
     await click('Salvar correção');await visible('Os dados podem ter sido alterados');
     assert.equal(trace.filter(t=>t.method==='PATCH').at(-1).status,409);
     const depois=rows().find(r=>r.id===alvo.id);assert.equal(depois.valor,2);assert.equal(depois.versao,alvo.versao+1);assert.equal(depois.historico_alteracoes.length,2);
+    assert.equal(new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Bahia'}).format(new Date()),today,'Reexecutar se atravessar meia-noite na fazenda');
     await shot('conflito');await writeFile(join(out,'persistencia-final.json'),JSON.stringify(rows(),null,2));
 }finally{
     await writeFile(join(out,'http.json'),JSON.stringify(trace,null,2));ws?.close();

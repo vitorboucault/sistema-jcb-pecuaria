@@ -11,7 +11,7 @@ O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situ
 
 ## Implementação atual
 
-- V1 cria `transacao_financeira`: UUID, tipo, `data_transacao`, `NUMERIC(12,2)`, categoria e centro de custo polimórfico. Não há descrição, pagamento, recorrência nem auditoria. V2–V11 não evoluem essa tabela.
+- V1 criou `transacao_financeira`: UUID, tipo, `data_transacao`, `NUMERIC(12,2)`, categoria e centro de custo polimórfico. V12 acrescentou descrição, situação, vencimento, efetivação e origem; V13 acrescentou versão, chave, exclusão lógica e auditoria. Recorrências não estão implementadas.
 - `LancamentoFinanceiro` e sua persistência salvam e recuperam receitas e despesas com todos os campos financeiros. `DespesaRepository` atende compras e consultas de despesas; o mapper preserva a descrição e novos lançamentos operacionais iniciam PENDENTE.
 - `DespesaController` expõe GET paginado; o método de criação não possui `@PostMapping`. DELETE `/{id}/estornar` retorna 501. Não documentar essas operações como disponíveis.
 - Somatório, paginação e consultas da porta Despesa filtram DESPESA. Consultas por lote e animal também filtram o tipo do centro, evitando misturar receitas ou centros de tipos distintos.
@@ -20,7 +20,7 @@ O MVP abrange lançamentos manuais, recorrências mensais de despesas, duas situ
 - Venda atual é individual, registrada em `venda_animal` (V5), marca animal VENDIDO e limpa seu lote; não cria receita financeira. `VendaController` recebe um animal e o usecase retorna o ID do animal, apesar do nome local vendaId. Não alterar esse contrato nesta entrega.
 - Custo por arroba e desembolso por cabeça/mês usam despesas por ocorrência; margem bruta/hectare usa vendas pecuárias e essas despesas. São indicadores produtivos, diferentes do novo resultado financeiro por efetivação.
 
-Premissa confirmada pelo usuário em 2026-10-13: o financeiro começa do zero, sem transações antigas. A V12 em desenvolvimento exige descrição e situação de todos os lançamentos. Não há marcador, leitura ou classificação especial de legado financeiro.
+Premissa confirmada pelo usuário em 2026-10-13: o financeiro começa do zero, sem transações antigas. A V12 versionada exige descrição e situação de todos os lançamentos. Não há marcador, leitura ou classificação especial de legado financeiro.
 
 ## Histórias e critérios de aceitação
 
@@ -467,9 +467,9 @@ Decisão atualizada pelo usuário em 2026-10-13: não existem transações finan
 
 Implementação nesta FIN-001; vendas múltiplas e integração automática (sprint Vendas); parcelas e pagamentos parciais; contas e conciliação bancária; rateios complexos; contabilidade formal; custos individuais avançados; rentabilidade complexa; Excel; upload de comprovantes; agendadores; recorrência de receitas.
 
-## Definição de pronto e validação futura
+## Registro histórico da definição de pronto da FIN-001
 
-FIN-001 entrega spec, tarefas e documentação de produto revisáveis. Os critérios AC-700–AC-715 são compromissos futuros: cada um exigirá teste com `@spec:AC-xxx`, no domínio, usecase, MockMvc ou persistência conforme camada. Nenhum teste será criado ou marcado como PASS nesta tarefa documental. Audit pode informar critérios sem testes/provas e perguntas abertas; isso não significa implementação concluída. FIN-006 só fecha a feature com harness e gate SDD executados e resultados registrados.
+Na FIN-001, a entrega era spec, tarefas e documentação de produto revisáveis. Naquele marco, os critérios AC-700–AC-715 eram compromissos futuros: cada um exigirá teste com `@spec:AC-xxx`, no domínio, usecase, MockMvc ou persistência conforme camada. Nenhum teste será criado ou marcado como PASS nesta tarefa documental. Audit pode informar critérios sem testes/provas e perguntas abertas; isso não significa implementação concluída. FIN-006 só fecha a feature com harness e gate SDD executados e resultados registrados.
 
 ## Contrato implementado FIN-002.5
 
@@ -665,3 +665,10 @@ O [roteiro e as evidências](../../../docs/exec-plans/fin-006-3-homologacao-inte
 ## FIN-006.4 — Regressão dos módulos pecuários
 
 Os contratos de AC-713, AC-714 e AC-715 foram revisados contra testes de usecase, HTTP e persistência. A [matriz FIN-006.4](../../../docs/exec-plans/fin-006-4-regressao-pecuaria.md) registra as evidências para compras, aquisições históricas, venda separada, exclusão de animais e indicadores de despesas. Os cenários adicionais comprovam no PostgreSQL que a aquisição histórica não gera despesa e que uma falha ao persistir a despesa reverte também o animal. A FIN-006.4 foi concluída funcionalmente após aprovação dos harnesses. O fechamento formal da T-705 permanece pendente.
+
+
+## FIN-006.5 — Consolidação da homologação sem recorrências
+
+A [matriz consolidada](../../../docs/exec-plans/fin-006-5-fechamento-financeiro.md) reúne implementação, testes e limites formais por AC-700–AC-744. O complemento verifica diretamente no PostgreSQL que receita manual da venda não duplica receita operacional nem margem por hectare. O roteiro real reconcilia dois meses distintos, a soma dos doze meses, exclusão de outro exercício e sete indicadores com vencidos positivos, respeitando a referência do período e America/Bahia. Cadastro, confirmação e exclusão com resposta perdida preservam chave, identidade, payload, versão e auditoria nos reenvios manuais.
+
+Os contratos HTTP e comportamentos de produção permanecem os mesmos. O encerramento funcional restringe-se ao escopo sem recorrências e depende dos resultados registrados no plano. A feature e T-705 continuam formalmente pendentes; AC-705–AC-707 permanecem adiados com FIN-003. O reporter `exitcode` não fornece prova individual suficiente para transformar o sucesso global em aprovação indiscriminada.
